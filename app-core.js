@@ -795,9 +795,11 @@
     } catch (e) { cb(false); }
   }
 
-  /* ============================================================================
-   * SECTION 10.3: BOOT, 3-STEP MASKED LOGIN, BYO-DRIVE SETUP, DRAWER & REG MODAL
+ /* ============================================================================
+   * SECTION 10.3: BOOT, SMART LOGIN (FIXED APP ID + OTP + FAST PIN), DRIVE SETUP & NAV
    * ============================================================================ */
+
+  let otpCooldownTimer = null;
 
   function setLoginStep(stepNo) {
     hideAlert('login-alert');
@@ -819,19 +821,105 @@
     });
   }
 
+  function setAppIdLocked(locked) {
+    const inp = $('inp-app-id');
+    const btn = $('btn-change-app-id');
+    if (inp) {
+      inp.readOnly = Boolean(locked);
+      inp.style.background = locked ? '#f1f5f9' : '';
+    }
+    if (btn) btn.classList.toggle('d-none', !locked);
+  }
+
+  function previewSocietyByAppId(rawAppId, autoLock) {
+    const appId = String(rawAppId || '').trim().toUpperCase();
+    const box = $('s1-society-preview');
+    const nameEl = $('s1-society-name');
+    if (!appId || !box || !nameEl) return;
+
+    rawCallServer('getSocietyPublicInfo', [appId])
+      .then(res => {
+        if (res && res.success && res.bankName) {
+          state.bankName = res.bankName;
+          state.appId = appId;
+          localStorage.setItem(APP_ID_KEY, appId);
+          nameEl.textContent = res.bankName + ' (#' + appId + ')';
+          box.classList.remove('d-none');
+          if (autoLock) setAppIdLocked(true);
+        } else {
+          box.classList.add('d-none');
+          if (autoLock) setAppIdLocked(false);
+        }
+      })
+      .catch(() => {
+        box.classList.add('d-none');
+      });
+  }
+
+  function startOtpCooldown(seconds) {
+    const btn = $('btn-send-otp');
+    if (!btn) return;
+    if (otpCooldownTimer) clearInterval(otpCooldownTimer);
+    let left = seconds || 60;
+    btn.disabled = true;
+    btn.textContent = 'ಮತ್ತೆ ಕಳುಹಿಸಿ (' + left + 's)';
+    otpCooldownTimer = setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        clearInterval(otpCooldownTimer);
+        otpCooldownTimer = null;
+        btn.disabled = false;
+        btn.textContent = 'Email ಗೆ OTP ಕಳುಹಿಸಿ';
+      } else {
+        btn.textContent = 'ಮತ್ತೆ ಕಳುಹಿಸಿ (' + left + 's)';
+      }
+    }, 1000);
+  }
+
+  function resetOtpUi() {
+    if (otpCooldownTimer) { clearInterval(otpCooldownTimer); otpCooldownTimer = null; }
+    if ($('btn-send-otp')) {
+      $('btn-send-otp').disabled = false;
+      $('btn-send-otp').textContent = 'Email ಗೆ OTP ಕಳುಹಿಸಿ';
+    }
+    if ($('wrap-otp-box')) $('wrap-otp-box').classList.add('d-none');
+    if ($('inp-otp')) $('inp-otp').value = '';
+    if ($('otp-hint')) $('otp-hint').textContent = '';
+  }
+
+  function openStep2Otp() {
+    $('s2-name').textContent = state.login.fullName || state.login.staffId || '-';
+    $('s2-role').textContent = state.login.role || '-';
+    $('s2-masked-mobile').textContent = state.login.maskedMobile || '-';
+    $('s2-masked-email').textContent = state.login.maskedEmail || '-';
+    if ($('inp-email')) $('inp-email').value = '';
+    resetOtpUi();
+    setLoginStep(2);
+    setTimeout(() => { if ($('inp-email')) $('inp-email').focus(); }, 80);
+  }
+
   function updateStep3Copy() {
-    const isSetup = Boolean(state.login.requiresPinSetup);
-    if ($('s3-title')) $('s3-title').textContent = isSetup ? t('s3sTitle') : t('s3lTitle');
-    if ($('s3-help')) $('s3-help').textContent = isSetup ? t('s3sHelp') : t('s3lHelp');
+    const isSetup = Boolean(state.login.requiresPinSetup || state.login.isResetPin);
+    if ($('s3-title')) {
+      $('s3-title').textContent = state.login.isResetPin ? 'ಹೊಸ PIN ಸೆಟ್ ಮಾಡಿ (Reset)' : (isSetup ? t('s3sTitle') : t('s3lTitle'));
+    }
+    if ($('s3-help')) {
+      $('s3-help').textContent = isSetup ? t('s3sHelp') : t('s3lHelp');
+    }
     if ($('lbl-pin-main')) $('lbl-pin-main').textContent = isSetup ? t('lblNewPin') : t('lblPin');
     if ($('btn-s3')) $('btn-s3').textContent = isSetup ? t('btnSetPin') : t('btnLogin');
     if ($('wrap-confirm-pin')) $('wrap-confirm-pin').classList.toggle('d-none', !isSetup);
     if ($('inp-pin-confirm')) $('inp-pin-confirm').required = isSetup;
+    if ($('btn-forgot-pin')) $('btn-forgot-pin').classList.toggle('d-none', isSetup);
   }
 
   function resetLoginState() {
     const keepAppId = state.appId || getInitialAppId();
-    state.login = { appId: keepAppId, mobile: '', staffId: '', fullName: '', role: '', requiresPinSetup: false };
+    state.login = {
+      appId: keepAppId, mobile: '', staffId: '', fullName: '', role: '',
+      maskedMobile: '', maskedEmail: '', verifiedEmail: '', otpCode: '',
+      requiresPinSetup: false, isResetPin: false, otpVerified: false
+    };
     if ($('inp-app-id')) $('inp-app-id').value = keepAppId;
     if ($('inp-mobile')) $('inp-mobile').value = '';
     if ($('inp-email')) $('inp-email').value = '';
@@ -839,7 +927,9 @@
     if ($('inp-pin-confirm')) { $('inp-pin-confirm').value = ''; $('inp-pin-confirm').type = 'password'; }
     if ($('inp-setup-sheet')) $('inp-setup-sheet').value = '';
     if ($('inp-setup-folder')) $('inp-setup-folder').value = '';
+    resetOtpUi();
     setLoginStep(1);
+    if (keepAppId) previewSocietyByAppId(keepAppId, true);
   }
 
   function updateHeaderMeta() {
@@ -876,7 +966,7 @@
     if ($('qa-btn-cashier')) $('qa-btn-cashier').classList.toggle('d-none', pureAgent);
     if ($('nav-btn-staff')) $('nav-btn-staff').classList.toggle('d-none', !staffAllowed);
     if ($('qa-btn-staff')) $('qa-btn-staff').classList.toggle('d-none', !staffAllowed);
-    if ($('nav-btn-settings')) $('nav-btn-settings').classList.toggle('d-none', false); // Allow all users to open Theme Studio inside Settings
+    if ($('nav-btn-settings')) $('nav-btn-settings').classList.toggle('d-none', false);
   }
 
   function updateNavBadges(cashierAlerts, loanActions) {
@@ -998,22 +1088,71 @@
           showAlert('login-alert', (res && res.message) || t('errMobile'), 'danger');
           return;
         }
+
         state.login.staffId = res.staffId;
         state.login.fullName = res.fullName;
         state.login.role = res.role;
+        state.login.maskedMobile = res.maskedMobile || '';
+        state.login.maskedEmail = res.maskedEmail || '';
         state.login.requiresPinSetup = Boolean(res.requiresPinSetup);
-        if (res.bankName) state.bankName = res.bankName;
+        state.login.isResetPin = false;
+        state.login.otpVerified = false;
+        state.login.verifiedEmail = '';
+        state.login.otpCode = '';
 
-        $('s2-name').textContent = res.fullName || res.staffId;
-        $('s2-role').textContent = res.role || '-';
-        $('s2-masked-mobile').textContent = res.maskedMobile || '-';
-        $('s2-masked-email').textContent = res.maskedEmail || '-';
-        $('inp-email').value = '';
-        setLoginStep(2);
-        setTimeout(() => $('inp-email').focus(), 80);
+        if (res.bankName) {
+          state.bankName = res.bankName;
+          if ($('s1-society-name')) $('s1-society-name').textContent = res.bankName + ' (#' + appId + ')';
+          if ($('s1-society-preview')) $('s1-society-preview').classList.remove('d-none');
+          setAppIdLocked(true);
+        }
+
+        // First-time user -> Step 2 (Email OTP); Returning user -> Step 3 (Fast PIN login)
+        if (state.login.requiresPinSetup) {
+          openStep2Otp();
+        } else {
+          $('s3-name').textContent = res.fullName || res.staffId;
+          $('s3-role').textContent = res.role || '-';
+          $('inp-pin').value = '';
+          if ($('inp-pin-confirm')) $('inp-pin-confirm').value = '';
+          updateStep3Copy();
+          setLoginStep(3);
+          setTimeout(() => $('inp-pin').focus(), 80);
+        }
       })
       .catch(err => showAlert('login-alert', err.message, 'danger'))
       .finally(() => setBtnLoading('btn-s1', false));
+  }
+
+  function handleSendEmailOtp() {
+    hideAlert('login-alert');
+    const email = String(($('inp-email') && $('inp-email').value) || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      showAlert('login-alert', t('errEmail'), 'danger');
+      return;
+    }
+    setBtnLoading('btn-send-otp', true, 'OTP ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...');
+    callServer('authSendEmailOtp', state.login.staffId, email, state.login.appId)
+      .then(res => {
+        if (!res || !res.success) {
+          showAlert('login-alert', (res && res.message) || 'OTP ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.', 'danger');
+          return;
+        }
+        state.login.verifiedEmail = email;
+        if ($('wrap-otp-box')) $('wrap-otp-box').classList.remove('d-none');
+        if ($('otp-hint')) $('otp-hint').textContent = res.message || '6 ಅಂಕಿಯ OTP ನಿಮ್ಮ Email ಗೆ ಕಳುಹಿಸಲಾಗಿದೆ (10 ನಿಮಿಷ ಮಾನ್ಯ).';
+        showAlert('login-alert', res.message || 'OTP sent to your registered Email!', 'success');
+        setTimeout(() => { if ($('inp-otp')) $('inp-otp').focus(); }, 80);
+        startOtpCooldown(60);
+      })
+      .catch(err => showAlert('login-alert', err.message, 'danger'))
+      .finally(() => {
+        if (!otpCooldownTimer) setBtnLoading('btn-send-otp', false);
+        else {
+          const b = $('btn-send-otp');
+          if (b && b.dataset.origHtml) delete b.dataset.origHtml;
+        }
+      });
   }
 
   function handleDriveSetupSubmit(e) {
@@ -1051,23 +1190,23 @@
   function handleStep2Submit(e) {
     e.preventDefault();
     hideAlert('login-alert');
-    const email = String($('inp-email').value || '').trim();
+    const email = String(($('inp-email') && $('inp-email').value) || '').trim();
+    const otp = String(($('inp-otp') && $('inp-otp').value) || '').replace(/\D/g, '');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showAlert('login-alert', t('errEmail'), 'danger'); return; }
-    setBtnLoading('btn-s2', true, t('verifyingText'));
-    callServer('authStep2_VerifyEmail', state.login.staffId, email, state.login.appId)
-      .then(res => {
-        if (!res || !res.success) { showAlert('login-alert', (res && res.message) || t('errEmail'), 'danger'); return; }
-        state.login.requiresPinSetup = Boolean(res.requiresPinSetup);
-        $('s3-name').textContent = state.login.fullName || state.login.staffId;
-        $('s3-role').textContent = state.login.role || '-';
-        $('inp-pin').value = '';
-        $('inp-pin-confirm').value = '';
-        updateStep3Copy();
-        setLoginStep(3);
-        setTimeout(() => $('inp-pin').focus(), 80);
-      })
-      .catch(err => showAlert('login-alert', err.message, 'danger'))
-      .finally(() => setBtnLoading('btn-s2', false));
+    if (otp.length !== 6) { showAlert('login-alert', 'ದಯವಿಟ್ಟು 6 ಅಂಕಿಯ Email OTP ನಮೂದಿಸಿ.', 'danger'); return; }
+
+    state.login.verifiedEmail = email;
+    state.login.otpCode = otp;
+    state.login.otpVerified = true;
+    state.login.requiresPinSetup = true;
+
+    $('s3-name').textContent = state.login.fullName || state.login.staffId;
+    $('s3-role').textContent = state.login.role || '-';
+    $('inp-pin').value = '';
+    if ($('inp-pin-confirm')) $('inp-pin-confirm').value = '';
+    updateStep3Copy();
+    setLoginStep(3);
+    setTimeout(() => $('inp-pin').focus(), 80);
   }
 
   function handleStep3Submit(e) {
@@ -1075,15 +1214,24 @@
     hideAlert('login-alert');
     const pin = String($('inp-pin').value || '').trim();
     if (!/^\d{4,6}$/.test(pin)) { showAlert('login-alert', t('errPinLen'), 'danger'); return; }
-    if (state.login.requiresPinSetup) {
+    const isSetupOrReset = Boolean(state.login.requiresPinSetup || state.login.isResetPin);
+    if (isSetupOrReset) {
       const confirmPin = String($('inp-pin-confirm').value || '').trim();
       if (pin !== confirmPin) { showAlert('login-alert', t('errPinMismatch'), 'danger'); return; }
     }
     setBtnLoading('btn-s3', true, t('verifyingText'));
-    const rpcName = state.login.requiresPinSetup ? 'authStep3_SetInitialPin' : 'authStep3_VerifyPin';
-    callServer(rpcName, state.login.staffId, pin, state.login.appId)
+
+    const callPromise = (state.login.otpVerified && isSetupOrReset)
+      ? callServer('authVerifyEmailOtpAndSetPin', state.login.staffId, state.login.verifiedEmail, state.login.otpCode, pin, state.login.appId)
+      : callServer('authStep3_VerifyPin', state.login.staffId, pin, state.login.appId);
+
+    callPromise
       .then(res => {
-        if (!res || !res.success) { showAlert('login-alert', (res && res.message) || t('errServer'), 'danger'); return; }
+        if (!res || !res.success) {
+          showAlert('login-alert', (res && res.message) || t('errServer'), 'danger');
+          return;
+        }
+        resetOtpUi();
         enterApp(res.user, res.sessionToken, res.bankName || (res.user && res.user.bankName), res.appId || state.login.appId);
       })
       .catch(err => showAlert('login-alert', err.message, 'danger'))
@@ -1155,11 +1303,32 @@
     $('form-step-1').addEventListener('submit', handleStep1Submit);
     $('form-step-2').addEventListener('submit', handleStep2Submit);
     $('form-step-3').addEventListener('submit', handleStep3Submit);
+    if ($('btn-send-otp')) $('btn-send-otp').addEventListener('click', handleSendEmailOtp);
+    if ($('btn-forgot-pin')) {
+      $('btn-forgot-pin').addEventListener('click', () => {
+        state.login.isResetPin = true;
+        state.login.requiresPinSetup = true;
+        state.login.otpVerified = false;
+        openStep2Otp();
+      });
+    }
+    if ($('btn-change-app-id')) {
+      $('btn-change-app-id').addEventListener('click', () => {
+        setAppIdLocked(false);
+        if ($('s1-society-preview')) $('s1-society-preview').classList.add('d-none');
+        if ($('inp-app-id')) { $('inp-app-id').focus(); $('inp-app-id').select(); }
+      });
+    }
+    if ($('inp-app-id')) {
+      $('inp-app-id').addEventListener('blur', () => {
+        if (!$('inp-app-id').readOnly) previewSocietyByAppId($('inp-app-id').value, false);
+      });
+    }
     if ($('form-drive-setup')) $('form-drive-setup').addEventListener('submit', handleDriveSetupSubmit);
     if ($('btn-copy-trust-email')) $('btn-copy-trust-email').addEventListener('click', copyTrustEmail);
     if ($('btn-back-setup')) $('btn-back-setup').addEventListener('click', () => setLoginStep(1));
     $('btn-back-s1').addEventListener('click', () => setLoginStep(1));
-    $('btn-back-s2').addEventListener('click', () => setLoginStep(2));
+    $('btn-back-s2').addEventListener('click', () => setLoginStep(1));
     $('btn-toggle-pin').addEventListener('click', () => {
       const p = $('inp-pin');
       const nextType = p.type === 'password' ? 'text' : 'password';
@@ -1309,6 +1478,7 @@
       $('view-loading').classList.add('d-none');
       $('view-login').classList.remove('d-none');
       setLoginStep(1);
+      if (state.appId) previewSocietyByAppId(state.appId, true);
       return;
     }
     callServer('validateSession', savedToken)
