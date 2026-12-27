@@ -567,6 +567,7 @@
       assignedAgentId: (KT.isAgentRole && KT.isAgentRole(state.user) && state.user && state.user.staffId)
         ? state.user.staffId
         : $('mb-agent').value,
+      shareCapital: round2($('mb-share-cap').value), status: $('mb-status').value,
       nomineeName: String($('mb-nominee-name').value || '').trim(), nomineeRelation: String($('mb-nominee-rel').value || '').trim(),
       nomineeMobile: nomMob, photoDataUrl: mbState.photoDataUrl || ''
     };
@@ -1131,7 +1132,9 @@
         $('ts-msg').textContent = 'Reset to VIBRANT default.';
       });
     }
-
+if ($('ts-btn-save-bank')) $('ts-btn-save-bank').classList.toggle('d-none', !canEditSettings(state.user));
+    renderThemeStudio_();
+    
     // 2. EOD Lock Card
     if (!$('kt-eod-theme-card')) {
       const eodCard = document.createElement('div');
