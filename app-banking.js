@@ -728,9 +728,9 @@ function openLoadingPopup_(title) {
 
   function loadPoolStatus() {
     const box = $('bk-pool-body'); box.innerHTML = 'Loading...';
-    kt().callServer('getPanchayathPoolStatus', kt().state.sessionToken).then(res => {
+    kt().callServer('getPanchayathPoolData', kt().state.sessionToken).then(res => {
       if (!res || !res.success) { box.innerHTML = '<div class="text-danger">' + esc((res && res.message) || 'Not available') + '</div>'; return; }
-      const rows = res.handovers || res.pending || [];
+      const rows = res.handovers || res.pending || res.rows || [];
       box.innerHTML = rows.length ? '<div class="table-wrap"><table class="kt-table"><thead><tr><th>ID</th><th>Agent</th><th class="text-right">Amount</th><th>Status</th></tr></thead><tbody>' +
         rows.map(r => '<tr><td>' + esc(r.HandoverID || r.id || '-') + '</td><td>' + esc(r.FromAgentName || r.agentName || '-') + '</td><td class="text-right fw-bold">' + inr(r.Amount || r.amount || 0) + '</td><td>' + esc(r.Status || r.status || '-') + '</td></tr>').join('') + '</tbody></table></div>'
         : '<div class="text-muted">No pending Panchayath Pool handovers.</div>';
