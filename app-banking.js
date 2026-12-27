@@ -559,10 +559,22 @@ function openLoadingPopup_(title) {
         '<div id="bk-pool-body" class="text-muted">Click Load Pool Status to view pending handovers.</div></div>' +
       '</div>' +
 
-      // DAYBOOK PANEL (incl. FD & Denomination Counter)
+      // DAYBOOK PANEL (incl. FD, Branch Expenses & Denomination Counter)
       '<div id="bk-panel-daybook" class="bk-panel d-none">' +
         '<div class="kt-card"><div class="flex-between mb-2"><h4 class="m-0">Daybook / Cash Book</h4><div class="flex-wrap"><input id="bk-db-date" class="input-touch" style="width:130px;" value="' + esc(KT.todayDdMmYyyy()) + '"><button type="button" id="bk-btn-db-load" class="btn-kt-primary btn-sm-kt">Load</button></div></div>' +
           '<div id="bk-db-surplus" class="kt-alert kt-alert-warning d-none mb-2"></div><div id="bk-db-body" class="grid-2"></div></div>' +
+        '<div class="kt-card mt-2" id="bk-card-branch-exp"><h4 class="mb-2">Branch Expense Entry (ಶಾಖಾ ಖರ್ಚುಗಳು)</h4><form id="bk-form-exp">' +
+          '<div class="grid-3">' +
+            '<div class="form-group"><label class="form-label-lg">Category</label><select id="bk-exp-cat" class="input-touch"><option value="RENT">Rent / ಬಾಡಿಗೆ</option><option value="ELECTRICITY">Electricity / ವಿದ್ಯುತ್</option><option value="STATIONERY">Stationery / ಸ್ಟೇಷನರಿ</option><option value="SALARY">Salary / ವೇತನ</option><option value="TRAVEL">Travel / ಪ್ರಯಾಣ</option><option value="TEA_MISC">Tea & Misc / ಇತರೆ</option></select></div>' +
+            '<div class="form-group"><label class="form-label-lg">Amount (₹)</label><input id="bk-exp-amt" type="number" min="1" step="0.01" class="input-touch" required></div>' +
+            '<div class="form-group"><label class="form-label-lg">Mode</label><select id="bk-exp-mode" class="input-touch"><option value="CASH">CASH</option><option value="UPI">UPI</option><option value="BANK">BANK</option></select></div>' +
+          '</div>' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label-lg">Paid To / Party</label><input id="bk-exp-party" class="input-touch" placeholder="ಹೆಸರು / ಅಂಗಡಿ" required></div>' +
+            '<div class="form-group"><label class="form-label-lg">Remarks / Voucher Ref</label><input id="bk-exp-rem" class="input-touch" placeholder="ವಿವರ / ಬಿಲ್ ನಂ"></div>' +
+          '</div>' +
+          '<button type="submit" id="bk-btn-exp" class="btn-kt-danger btn-auto">Record Branch Expense</button>' +
+        '</form></div>' +
         '<div class="kt-card mt-2"><h4 class="mb-2">Cash Denomination Counter</h4><div class="table-wrap"><table class="kt-table"><thead><tr><th>Note</th><th>Count</th><th class="text-right">Total</th></tr></thead><tbody>' +
           [500, 200, 100, 50, 20, 10].map(d => '<tr><td><strong>₹' + d + '</strong></td><td><input type="number" min="0" class="input-touch bk-denom-inp" data-d="' + d + '" style="max-width:110px;" value="0"></td><td class="text-right fw-bold" id="bk-denom-t-' + d + '">₹0</td></tr>').join('') +
           '<tr><td><strong>Coins</strong></td><td><input type="number" min="0" class="input-touch bk-denom-inp" data-d="1" style="max-width:110px;" value="0"></td><td class="text-right fw-bold" id="bk-denom-t-1">₹0</td></tr></tbody></table></div>' +
@@ -712,16 +724,23 @@ function openLoadingPopup_(title) {
       } else sur.classList.add('d-none');
       $('bk-db-body').innerHTML =
         '<div class="kt-card"><h4 class="mb-2 text-success">Receipts (In)</h4>' +
+        
           '<div class="preview-row"><span>Pigmy</span><strong>' + inr(r.pigmy) + '</strong></div>' +
           '<div class="preview-row"><span>SB / RD</span><strong>' + inr(num(r.sbDeposit) + num(r.rdInstallment)) + '</strong></div>' +
           '<div class="preview-row"><span>FD Deposits</span><strong>' + inr(r.fdDeposit || 0) + '</strong></div>' +
           '<div class="preview-row"><span>Shares / EMI</span><strong>' + inr(num(r.shares) + num(r.loanEmi)) + '</strong></div>' +
           '<div class="preview-row big"><span>Total In</span><strong class="text-success">' + inr(r.total) + '</strong></div></div>' +
-        '<div class="kt-card"><h4 class="mb-2 text-danger">Payments (Out)</h4>' +
+          '<div class="kt-card"><h4 class="mb-2 text-danger">Payments (Out)</h4>' +
           '<div class="preview-row"><span>SB Withdrawal</span><strong>' + inr(p.sbWithdrawal) + '</strong></div>' +
           '<div class="preview-row"><span>FD Payouts</span><strong>' + inr(p.fdPayout || 0) + '</strong></div>' +
           '<div class="preview-row"><span>Share Refund</span><strong>' + inr(p.shareRefund) + '</strong></div>' +
+          '<div class="preview-row"><span>Branch Expenses</span><strong class="text-danger">' + inr(p.branchExpenses || p.expenses || 0) + '</strong></div>' +
           '<div class="preview-row big"><span>Net Cash Flow</span><strong class="text-primary">' + inr(res.netCashFlow) + '</strong></div></div>';
+      const expCard = $('bk-card-branch-exp');
+      if (expCard && KT.isReadOnlyRole) {
+        expCard.classList.toggle('d-none', Boolean(KT.isReadOnlyRole(KT.state.user)));
+      }
+      recalcDenoms();
       recalcDenoms();
     });
   }
@@ -788,7 +807,28 @@ function openLoadingPopup_(title) {
 
     updateRdEstimate(); updateFdEstimate();
   }
-
+  
+if ($('bk-form-exp')) {
+      $('bk-form-exp').addEventListener('submit', e => {
+        e.preventDefault(); hideMsg(); KT.setBtnLoading('bk-btn-exp', true, 'Saving...');
+        KT.callServer('recordBranchExpense', KT.state.sessionToken, {
+          date: ($('bk-db-date').value || '').trim(),
+          category: $('bk-exp-cat').value,
+          amount: $('bk-exp-amt').value,
+          mode: $('bk-exp-mode').value,
+          paidTo: $('bk-exp-party').value.trim(),
+          remarks: $('bk-exp-rem').value.trim()
+        }).then(res => {
+          showMsg((res && res.message) || 'Expense saved', res && res.success ? 'success' : 'danger');
+          if (res && res.success) {
+            $('bk-exp-amt').value = '';
+            $('bk-exp-party').value = '';
+            $('bk-exp-rem').value = '';
+            loadDaybook();
+          }
+        }).catch(err => showMsg(err.message, 'danger')).finally(() => KT.setBtnLoading('bk-btn-exp', false));
+      });
+    }
   
 /* ============================================================================
  * SECTION 12.7: READ-ONLY MEMBER PASSBOOK PORTAL (INCL. FD ACCOUNTS)
