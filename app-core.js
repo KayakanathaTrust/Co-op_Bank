@@ -1,17 +1,17 @@
 /**
  * ============================================================================
  * Kayakanatha Trust - Co-Op Bank Andolana
- * File 10 of 12: App_Core.html (MEGA UPDATE v4.0 — Theme Engine + Local QR)
- * Loaded after Language.html, before App_Modules.html
+ * File 10 of 12: app-core.js (MEGA UPDATE v4.1 — Smart Login + RBAC + Font Scale)
+ * Loaded after language.js, before app-modules.js
  *
  * SECTIONS INDEX:
- *   - SECTION 10.1 : State, i18n, Formatting, Instant SWR Cache & Image Compress
+ *   - SECTION 10.1 : State, i18n, RBAC Helpers, Instant SWR Cache & Image Compress
  *   - SECTION 10.2 : Print Engine (58mm/A5/A4/Cert), Share & Reprint Modal
- *   - SECTION 10.3 : Boot, 3-Step Login (+ AppID), BYO-Drive Setup & Nav
+ *   - SECTION 10.3 : Boot, Smart Login (AppID + OTP + Fast PIN), Drive Setup & Nav
  *   - SECTION 10.4 : Home Live Dashboard (+ Privacy Eye, Perf & FD Alert)
  *   - SECTION 10.5 : Pigmy Collection Module (#tab-pigmy)
  *   - SECTION 10.6 : Cashier Handover & Deposit Limit Control (#tab-cashier)
- *   - SECTION 10.7 : Smart Theme Ranking Engine & Pure Local SVG QR Utility
+ *   - SECTION 10.7 : Theme Engine, Font Size Scale & Pure Local SVG QR Utility
  * ============================================================================
  */
 
@@ -19,7 +19,7 @@
   'use strict';
 
   /* ============================================================================
-   * SECTION 10.1: STATE, i18n ENGINE, FORMATTING, INSTANT CACHE & IMAGE COMPRESS
+   * SECTION 10.1: STATE, i18n ENGINE, RBAC, INSTANT CACHE & IMAGE COMPRESS
    * ============================================================================ */
 
   const TOKEN_KEY = 'kt_session_token';
@@ -27,6 +27,7 @@
   const APP_ID_KEY = 'kt_app_id';
   const THEME_KEY = 'kt_custom_theme_v1';
   const THEME_USAGE_KEY = 'kt_theme_usage_v1';
+  const FONT_SCALE_KEY = 'kt_font_scale_v1';
 
   function getInitialAppId() {
     const fromServer = (typeof window.KT_DEFAULT_APP_ID === 'string') ? window.KT_DEFAULT_APP_ID.trim() : '';
@@ -48,10 +49,17 @@
     customThemeVars: {},
     login: {
       appId: getInitialAppId(),
+      mobile: '',
       staffId: '',
       fullName: '',
       role: '',
-      requiresPinSetup: false
+      maskedMobile: '',
+      maskedEmail: '',
+      verifiedEmail: '',
+      otpCode: '',
+      requiresPinSetup: false,
+      isResetPin: false,
+      otpVerified: false
     },
     pigmy: {
       isFieldAgent: true,
@@ -229,12 +237,41 @@
     return !hasAnyRole(user, ['Super Admin', 'Director', 'Jilla Admin', 'Taluku Manager', 'Cashier']);
   }
 
+  function isReadOnlyRole(user) {
+    return hasAnyRole(user, ['Director', 'Jilla Admin']) && !hasAnyRole(user, ['Super Admin', 'Taluku Manager', 'Cashier']);
+  }
+
+  function isAgentRole(user) {
+    return hasAnyRole(user, ['Panchayath Pigmi Agent', 'Panchayath Agent', 'Village Pigmi Agent', 'Village Pigmy Agent', 'Pigmy Agent'])
+      && !hasAnyRole(user, ['Super Admin', 'Director', 'Jilla Admin', 'Taluku Manager', 'Cashier']);
+  }
+
   function canManageDeposits(user) {
     return hasAnyRole(user, ['Super Admin', 'Director', 'Jilla Admin', 'Taluku Manager']);
   }
 
   function canManageStaff(user) {
-    return hasAnyRole(user, ['Super Admin', 'Director', 'Jilla Admin', 'Taluku Manager']);
+    return hasAnyRole(user, ['Super Admin', 'Jilla Admin', 'Taluku Manager', 'Panchayath Pigmi Agent', 'Panchayath Agent']);
+  }
+
+  function getAppointableRoles(user) {
+    if (hasAnyRole(user, ['Super Admin'])) {
+      return ['Super Admin', 'Director', 'Jilla Admin', 'Taluku Manager', 'Cashier', 'Panchayath Pigmi Agent', 'Village Pigmi Agent'];
+    }
+    if (hasAnyRole(user, ['Jilla Admin'])) {
+      return ['Taluku Manager', 'Cashier', 'Panchayath Pigmi Agent', 'Village Pigmi Agent'];
+    }
+    if (hasAnyRole(user, ['Taluku Manager'])) {
+      return ['Cashier', 'Panchayath Pigmi Agent', 'Village Pigmi Agent'];
+    }
+    if (hasAnyRole(user, ['Panchayath Pigmi Agent', 'Panchayath Agent'])) {
+      return ['Village Pigmi Agent'];
+    }
+    return [];
+  }
+
+  function canEnterTransactions(user) {
+    return !isReadOnlyRole(user);
   }
 
   function canEditSettings(user) { return hasAnyRole(user, ['Super Admin', 'Director']); }
@@ -272,7 +309,7 @@
     'getBankingOverview',
     'getFdAccountsData',
     'getDaybookSummary',
-    'getPanchayathPoolStatus'
+    'getPanchayathPoolData'
   ]);
 
   const WRITE_INVALIDATE_MAP = {
@@ -304,9 +341,10 @@
     recordShareTransaction: ['getBankingOverview', 'getMembersDirectory', 'getDaybookSummary'],
     executeAccountTransfer: ['getBankingOverview', 'getMembersDirectory', 'getLoansWorkspaceData', 'getDaybookSummary'],
     recordLoanRepayment: ['getBankingOverview', 'getLoansWorkspaceData', 'getLoanOverdueList', 'getDaybookSummary'],
-    handoverToPanchayathHub: ['getPanchayathPoolStatus', 'getHomeDashboardData'],
-    verifyHubPoolReceipt: ['getPanchayathPoolStatus', 'getHomeDashboardData'],
-    settlePanchayathPoolToTaluk: ['getPanchayathPoolStatus', 'getHomeDashboardData', 'getAgentsForCashierOverview']
+    recordBranchExpense: ['getDaybookSummary', 'getHomeDashboardData'],
+    handoverToPanchayathHub: ['getPanchayathPoolData', 'getHomeDashboardData'],
+    verifyHubPoolReceipt: ['getPanchayathPoolData', 'getHomeDashboardData'],
+    settlePanchayathPoolToTaluk: ['getPanchayathPoolData', 'getHomeDashboardData', 'getAgentsForCashierOverview']
   };
 
   const rpcCache = new Map();
@@ -795,7 +833,7 @@
     } catch (e) { cb(false); }
   }
 
- /* ============================================================================
+  /* ============================================================================
    * SECTION 10.3: BOOT, SMART LOGIN (FIXED APP ID + OTP + FAST PIN), DRIVE SETUP & NAV
    * ============================================================================ */
 
@@ -958,6 +996,21 @@
     $('hm-scope-text').textContent = scopeMsg;
   }
 
+  function applyReadOnlyGuards() {
+    const ro = isReadOnlyRole(state.user);
+    const txBtns = [
+      'pg-btn-submit', 'bk-btn-sb-open', 'bk-btn-sb-txn', 'bk-btn-rd-open',
+      'bk-btn-rd-txn', 'bk-btn-fd-open', 'bk-btn-share', 'bk-btn-trf',
+      'bk-btn-emi', 'bk-btn-exp-save', 'bk-btn-eb-save', 'bk-btn-et-save'
+    ];
+    txBtns.forEach(id => {
+      const b = $(id);
+      if (!b) return;
+      b.disabled = ro;
+      if (ro) b.title = 'Read-Only Role (View & Approval Only)';
+    });
+  }
+
   function applyRoleVisibility() {
     const u = state.user;
     const pureAgent = isFieldAgentOnly(u);
@@ -967,6 +1020,7 @@
     if ($('nav-btn-staff')) $('nav-btn-staff').classList.toggle('d-none', !staffAllowed);
     if ($('qa-btn-staff')) $('qa-btn-staff').classList.toggle('d-none', !staffAllowed);
     if ($('nav-btn-settings')) $('nav-btn-settings').classList.toggle('d-none', false);
+    applyReadOnlyGuards();
   }
 
   function updateNavBadges(cashierAlerts, loanActions) {
@@ -1006,7 +1060,7 @@
       const key = btn.getAttribute('data-bnav');
       btn.classList.toggle('active', key === 'more' ? primary.indexOf(tabName) === -1 : key === tabName);
     });
-    if ($('fab-collect')) $('fab-collect').classList.toggle('d-none', tabName === 'pigmy');
+    if ($('fab-collect')) $('fab-collect').classList.toggle('d-none', tabName === 'pigmy' || isReadOnlyRole(state.user));
   }
 
   function switchTab(tabName) {
@@ -1031,6 +1085,7 @@
     else if (tabName === 'pigmy') loadPigmyWorkspace(state.pigmy.selectedAgentId);
     else if (tabName === 'cashier') loadCashierOverview();
     else if (typeof moduleLoaders[tabName] === 'function') moduleLoaders[tabName]();
+    setTimeout(applyReadOnlyGuards, 80);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -1107,7 +1162,6 @@
           setAppIdLocked(true);
         }
 
-        // First-time user -> Step 2 (Email OTP); Returning user -> Step 3 (Fast PIN login)
         if (state.login.requiresPinSetup) {
           openStep2Otp();
         } else {
@@ -1300,6 +1354,18 @@
     $('btn-logout').addEventListener('click', handleLogout);
     window.addEventListener('resize', () => { if (window.innerWidth >= 992) closeMobileDrawer(); });
 
+    const fSlider = $('set-font-scale');
+    const fVal = $('set-font-scale-val');
+    if (fSlider) {
+      const curScale = loadSavedFontScale();
+      fSlider.value = String(curScale);
+      if (fVal) fVal.textContent = curScale + '%';
+      fSlider.addEventListener('input', () => {
+        const next = applyFontScale(fSlider.value, true);
+        if (fVal) fVal.textContent = next + '%';
+      });
+    }
+
     $('form-step-1').addEventListener('submit', handleStep1Submit);
     $('form-step-2').addEventListener('submit', handleStep2Submit);
     $('form-step-3').addEventListener('submit', handleStep3Submit);
@@ -1470,6 +1536,7 @@
 
   function bootApp() {
     loadSavedTheme();
+    loadSavedFontScale();
     applyStaticI18n();
     if ($('inp-app-id')) $('inp-app-id').value = state.appId;
     bindCoreEvents();
@@ -1691,6 +1758,7 @@
         setPigmyMode('CASH');
         hideAlert('pg-alert');
         showPigmySubView('entry');
+        applyReadOnlyGuards();
         setTimeout(() => $('pg-input-amount').focus(), 80);
       });
     });
@@ -1744,6 +1812,7 @@
   function handlePigmySubmit(e) {
     e.preventDefault();
     hideAlert('pg-alert');
+    if (isReadOnlyRole(state.user)) { showAlert('pg-alert', 'Read-Only Role (View & Approval Only).', 'warning'); return; }
     const mem = state.pigmy.selectedMember;
     const ls = state.pigmy.limitStatus;
     if (!mem) return;
@@ -2047,7 +2116,7 @@
   }
 
   /* ============================================================================
-   * SECTION 10.7: SMART THEME RANKING ENGINE & PURE LOCAL SVG QR UTILITY
+   * SECTION 10.7: SMART THEME RANKING ENGINE, FONT SCALE & LOCAL SVG QR UTILITY
    * ============================================================================ */
 
   const THEME_PRESETS = [
@@ -2134,10 +2203,22 @@
     applyThemeConfig('VIBRANT', {}, false);
   }
 
-  /**
-   * Zero-dependency Pure Local SVG QR/Payment Code Card (No api.qrserver.com!).
-   * Renders a crisp deterministic matrix SVG alongside UPI deep-link action button.
-   */
+  function applyFontScale(scalePct, saveLocal) {
+    const pct = Math.max(85, Math.min(130, parseInt(scalePct, 10) || 100));
+    document.documentElement.style.fontSize = pct + '%';
+    if (saveLocal) {
+      try { localStorage.setItem(FONT_SCALE_KEY, String(pct)); } catch (e) {}
+    }
+    return pct;
+  }
+
+  function loadSavedFontScale() {
+    try {
+      const v = parseInt(localStorage.getItem(FONT_SCALE_KEY) || '100', 10);
+      return applyFontScale(v, false);
+    } catch (e) { return 100; }
+  }
+
   function generateQrSvg(text, size) {
     const px = size || 168;
     const str = String(text || 'upi://pay');
@@ -2169,12 +2250,13 @@
     return '<svg xmlns="http://www.w3.org/2000/svg" width="' + px + '" height="' + px + '" viewBox="0 0 ' + px + ' ' + px + '" style="background:#fff;padding:8px;border-radius:12px;border:1px solid #cbd5e1;">' + rects + '</svg>';
   }
 
-  // Expose shared core API for App_Modules.html & App_Banking.html
+  // Expose shared core API for app-modules.js & app-banking.js
   window.KT = {
     $, state, t, esc, toNum, round2, formatInr, maskInr, formatInrPlain,
     todayDdMmYyyy, monthStartDdMmYyyy,
     showAlert, hideAlert, setBtnLoading,
     getEffectiveRoles, hasAnyRole, isGlobalUser, isFieldAgentOnly,
+    isReadOnlyRole, isAgentRole, getAppointableRoles, canEnterTransactions,
     canManageDeposits, canManageStaff, canEditSettings,
     callServer, clearClientCache, _instantCacheInstalled: true, compressImage,
     buildReceiptHtml, buildVoucherHtml, buildLoanSanctionHtml, buildReportHeaderHtml,
@@ -2182,7 +2264,8 @@
     shareWhatsApp, shareSms, copyText,
     switchTab, updateNavBadges, updateHeaderMeta,
     THEME_PRESETS, CUSTOM_VAR_KEYS, getSortedThemePresets,
-    applyThemeConfig, loadSavedTheme, resetCustomTheme, generateQrSvg,
+    applyThemeConfig, loadSavedTheme, resetCustomTheme,
+    applyFontScale, loadSavedFontScale, generateQrSvg,
     moduleLoaders, onLangListeners
   };
 
