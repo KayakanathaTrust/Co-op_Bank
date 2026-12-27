@@ -125,8 +125,8 @@
   }
 
   /* ============================================================================
-   * SECTION 11.1: STAFF / VACANCY / MULTI-ROLE COVERAGE (#tab-staff)
-   * ============================================================================ */
+- SECTION 11.1: STAFF / VACANCY / MULTI-ROLE COVERAGE (#tab-staff)
+- ============================================================================ */
 
   const stState = { staff: [], vacancies: [], appointableRoles: [], filter: 'ALL', search: '', photoDataUrl: '' };
 
@@ -142,8 +142,15 @@
   function applyStaffLocationLock() {
     const u = state.user || {};
     const lockBanner = $('st-lock-banner');
-    ['st-district', 'st-taluk', 'st-loc-district', 'st-loc-taluk'].forEach(id => { if ($(id)) $(id).disabled = false; });
+    ['st-district', 'st-taluk', 'st-panchayath', 'st-loc-district', 'st-loc-taluk'].forEach(id => { if ($(id)) $(id).disabled = false; });
     lockBanner.classList.add('d-none');
+
+    const isRo = KT.isReadOnlyRole ? KT.isReadOnlyRole(u) : hasAnyRole(u, ['Director']);
+    if ($('st-btn-add-top')) $('st-btn-add-top').classList.toggle('d-none', isRo);
+    if ($('st-tab-form')) $('st-tab-form').classList.toggle('d-none', isRo);
+    if ($('st-btn-save')) $('st-btn-save').disabled = isRo;
+    if ($('st-btn-save-loc')) $('st-btn-save-loc').disabled = isRo;
+
     if (isGlobalUser(u)) return;
     if (hasAnyRole(u, ['Jilla Admin']) && u.district && String(u.district).toUpperCase() !== 'ALL') {
       $('st-district').value = u.district; $('st-district').disabled = true;
@@ -161,15 +168,26 @@
         lockBanner.textContent = t('stLockNote') + u.taluk + (u.district ? ', ' + u.district : '') + ' (Taluk Locked)';
         lockBanner.classList.remove('d-none');
       }
+    } else if (hasAnyRole(u, ['Panchayath Pigmi Agent', 'Panchayath Agent'])) {
+      if (u.district && String(u.district).toUpperCase() !== 'ALL') { $('st-district').value = u.district; $('st-district').disabled = true; }
+      if (u.taluk && String(u.taluk).toUpperCase() !== 'ALL') { $('st-taluk').value = u.taluk; $('st-taluk').disabled = true; }
+      if (u.panchayath) { $('st-panchayath').value = u.panchayath; $('st-panchayath').disabled = true; }
+      lockBanner.textContent = t('stLockNote') + (u.panchayath || u.taluk || '') + ' (Panchayath Locked)';
+      lockBanner.classList.remove('d-none');
     }
   }
 
   function populateStaffRoleInputs(roles) {
-    const list = (Array.isArray(roles) && roles.length) ? roles : ALL_ROLES;
-    stState.appointableRoles = list;
-    $('st-primary-role').innerHTML = list.map(r => '<option value="' + esc(r) + '">' + esc(r) + '</option>').join('');
-    $('st-loc-role').innerHTML = list.map(r => '<option value="' + esc(r) + '">' + esc(r) + '</option>').join('');
-    $('st-extra-roles-wrap').innerHTML = list.map(r => (
+    const allowedByFn = KT.getAppointableRoles ? KT.getAppointableRoles(state.user) : null;
+    const baseList = (Array.isArray(roles) && roles.length) ? roles : ALL_ROLES;
+    const list = (Array.isArray(allowedByFn) && allowedByFn.length)
+      ? baseList.filter(r => allowedByFn.indexOf(r) !== -1)
+      : baseList;
+    const finalRoles = list.length ? list : (allowedByFn || baseList);
+    stState.appointableRoles = finalRoles;
+    $('st-primary-role').innerHTML = finalRoles.map(r => '<option value="' + esc(r) + '">' + esc(r) + '</option>').join('');
+    $('st-loc-role').innerHTML = finalRoles.map(r => '<option value="' + esc(r) + '">' + esc(r) + '</option>').join('');
+    $('st-extra-roles-wrap').innerHTML = finalRoles.map(r => (
       '<label class="role-check-label"><input type="checkbox" class="st-extra-role-chk" value="' + esc(r) + '"><span>' + esc(r) + '</span></label>'
     )).join('');
   }
@@ -183,6 +201,9 @@
   }
 
   function openNewStaffForm() {
+    const u = state.user || {};
+    const isRo = KT.isReadOnlyRole ? KT.isReadOnlyRole(u) : hasAnyRole(u, ['Director']);
+    if (isRo) { showAlert('st-alert', 'Read-Only role: Staff entry disabled.', 'warning'); return; }
     hideAlert('st-alert'); $('st-form').reset(); $('st-staff-id').value = '';
     $('st-form-heading').textContent = t('stAddNew'); $('st-status').value = 'ACTIVE';
     $('st-dep-amt').value = '0'; $('st-limit-pct').value = '100';
@@ -192,6 +213,9 @@
   }
 
   function openEditStaffForm(staff) {
+    const u = state.user || {};
+    const isRo = KT.isReadOnlyRole ? KT.isReadOnlyRole(u) : hasAnyRole(u, ['Director']);
+    if (isRo) { showAlert('st-alert', 'Read-Only role: Staff edit disabled.', 'warning'); return; }
     hideAlert('st-alert');
     $('st-staff-id').value = staff.staffId || '';
     $('st-form-heading').textContent = t('stEditTitle') + ' (' + (staff.staffId || '') + ')';
@@ -215,6 +239,7 @@
 
   function renderStaffList() {
     const q = stState.search, flt = stState.filter;
+    const isRo = KT.isReadOnlyRole ? KT.isReadOnlyRole(state.user) : hasAnyRole(state.user, ['Director']);
     const list = (stState.staff || []).filter(s => {
       const isActive = String(s.status || 'ACTIVE').toUpperCase() === 'ACTIVE';
       if (flt === 'ACTIVE' && !isActive) return false;
@@ -231,6 +256,10 @@
       const extraStr = Array.isArray(s.additionalRoles) ? s.additionalRoles.join(', ') : String(s.additionalRoles || '').trim();
       const locStr = [s.village, s.taluk, s.district].filter(Boolean).join(', ') || '-';
       const pinBadge = s.pinSet ? '<span class="role-badge badge-status-ok">' + esc(t('stPinSet')) + '</span>' : '<span class="role-badge badge-status-warn">' + esc(t('stPinPending')) + '</span>';
+      const actHtml = isRo
+        ? '<span class="item-sub">View Only</span>'
+        : '<div class="flex-wrap"><button type="button" class="btn-outline-kt btn-sm-kt st-edit-btn" data-id="' + esc(s.staffId) + '">' + esc(t('btnEdit')) + '</button>' +
+          '<button type="button" class="btn-outline-kt btn-sm-kt st-pin-btn" data-id="' + esc(s.staffId) + '">' + esc(t('stBtnResetPin')) + '</button></div>';
       return '<tr>' +
         '<td><div style="display:flex;align-items:center;gap:8px;">' + avatarTag(s.photoFileId, 36) + '<div><strong>' + esc(s.fullName) + '</strong><div class="item-sub">' + esc(s.staffId) + '</div></div></div></td>' +
         '<td><span class="role-badge">' + esc(s.role) + '</span>' + (extraStr ? '<div class="item-sub mt-1">+ ' + esc(extraStr) + '</div>' : '') + '</td>' +
@@ -238,8 +267,7 @@
         '<td>' + esc(formatInr(s.securityDepositAmount || 0)) + ' <span class="badge-tier">' + esc(s.limitPct || 100) + '%</span></td>' +
         '<td>' + pinBadge + '</td>' +
         '<td><span class="role-badge ' + (isActive ? 'badge-status-ok' : 'badge-inactive') + '">' + esc(s.status || 'ACTIVE') + '</span></td>' +
-        '<td><div class="flex-wrap"><button type="button" class="btn-outline-kt btn-sm-kt st-edit-btn" data-id="' + esc(s.staffId) + '">' + esc(t('btnEdit')) + '</button>' +
-        '<button type="button" class="btn-outline-kt btn-sm-kt st-pin-btn" data-id="' + esc(s.staffId) + '">' + esc(t('stBtnResetPin')) + '</button></div></td></tr>';
+        '<td>' + actHtml + '</td></tr>';
     }).join('');
     hydratePhotos(tbody);
     tbody.querySelectorAll('.st-edit-btn').forEach(btn => btn.addEventListener('click', () => {
@@ -342,7 +370,6 @@
         $('st-loc-form').reset(); $('st-loc-sanctioned').value = '1'; applyStaffLocationLock(); loadStaffModule();
       }).catch(err => showAlert('st-alert', err.message, 'danger')).finally(() => setBtnLoading('st-btn-save-loc', false));
   }
-
   /* ============================================================================
    * SECTION 11.2: MEMBERS DIRECTORY, DRIVE PHOTO, KYC & SIGNATURE (#tab-members)
    * ============================================================================ */
@@ -419,7 +446,7 @@
     if (u.taluk && String(u.taluk).toUpperCase() !== 'ALL') $('mb-taluk').value = u.taluk;
     if (u.panchayath) $('mb-panchayath').value = u.panchayath;
     if (u.village) $('mb-village').value = u.village;
-    resetMemberPhoto(); setMemberSubTab('form');
+    resetMemberPhoto(); applyMemberAgentLock_(); setMemberSubTab('form');
   }
 
   function openEditMemberForm(m) {
@@ -444,7 +471,7 @@
       $('mb-photo-status').textContent = 'Saved photo';
       loadDrivePhotoIntoEl($('mb-existing-img'), m.photoFileId);
     }
-    setMemberSubTab('form');
+    applyMemberAgentLock_(); setMemberSubTab('form');
   }
 
   function renderMembersList() {
@@ -480,12 +507,38 @@
     }));
   }
 
+ function applyMemberAgentLock_() {
+    const u = state.user || {};
+    const agentSel = $('mb-agent');
+    if (!agentSel) return;
+    const isAgent = KT.isAgentRole ? KT.isAgentRole(u) : hasAnyRole(u, ['Village Pigmi Agent', 'Panchayath Pigmi Agent', 'Panchayath Agent']);
+    const isRo = KT.isReadOnlyRole ? KT.isReadOnlyRole(u) : hasAnyRole(u, ['Director', 'Jilla Admin']);
+
+    if ($('mb-btn-save')) $('mb-btn-save').disabled = isRo;
+    if ($('mb-btn-add-top')) $('mb-btn-add-top').classList.toggle('d-none', isRo);
+
+    if (isAgent && u.staffId) {
+      const hasOpt = Array.from(agentSel.options).some(o => o.value === u.staffId);
+      if (!hasOpt) {
+        const opt = document.createElement('option');
+        opt.value = u.staffId;
+        opt.textContent = (u.fullName || u.name || 'My Account') + ' (' + u.staffId + ')' + (u.village ? ' - ' + u.village : '');
+        agentSel.appendChild(opt);
+      }
+      agentSel.value = u.staffId;
+      agentSel.disabled = true;
+    } else {
+      agentSel.disabled = isRo;
+    }
+  }
+
   function populateMemberAgentDropdown() {
     $('mb-agent').innerHTML = ['<option value="">-- Select Agent --</option>'].concat(
       (mbState.agents || []).map(a => '<option value="' + esc(a.staffId) + '">' + esc(a.fullName + ' (' + a.staffId + ')' + (a.village ? ' - ' + a.village : '')) + '</option>')
     ).join('');
+    applyMemberAgentLock_();
   }
-
+  
   function loadMembersModule() {
     hideAlert('mb-alert');
     if (!mbState.members.length) $('mb-list-tbody').innerHTML = '<tr><td colspan="8" class="text-center py-3"><div class="spinner-border"></div></td></tr>';
@@ -511,7 +564,9 @@
       email: String($('mb-email').value || '').trim(), address: String($('mb-address').value || '').trim(),
       district: String($('mb-district').value || '').trim(), taluk: String($('mb-taluk').value || '').trim(),
       panchayath: String($('mb-panchayath').value || '').trim(), village: String($('mb-village').value || '').trim(),
-      assignedAgentId: $('mb-agent').value, shareCapital: round2($('mb-share-cap').value), status: $('mb-status').value,
+      assignedAgentId: (KT.isAgentRole && KT.isAgentRole(state.user) && state.user && state.user.staffId)
+        ? state.user.staffId
+        : $('mb-agent').value,
       nomineeName: String($('mb-nominee-name').value || '').trim(), nomineeRelation: String($('mb-nominee-rel').value || '').trim(),
       nomineeMobile: nomMob, photoDataUrl: mbState.photoDataUrl || ''
     };
@@ -1016,6 +1071,14 @@
           '<div class="lpm-topbar">Kayakanatha Trust — Live Preview</div>' +
           '<div class="lpm-body"><input class="lpm-input" value="Sample Text Input" readonly><button type="button" class="lpm-btn">Primary Button</button><span class="role-badge">Active Menu</span></div>' +
         '</div>' +
+        '<div class="preview-box mt-2" style="padding:10px 12px;">' +
+          '<div class="flex-between mb-1"><span class="fw-800" style="font-size:0.9rem;">🔤 App Font Size (A- ... A+)</span><strong id="ts-font-val">100%</strong></div>' +
+          '<div style="display:flex;align-items:center;gap:10px;">' +
+            '<span style="font-size:12px;font-weight:700;">A-</span>' +
+            '<input id="set-font-scale" type="range" min="85" max="130" step="5" value="' + (localStorage.getItem('kt_font_scale_v1') || '100') + '" style="flex:1;cursor:pointer;">' +
+            '<span style="font-size:18px;font-weight:800;">A+</span>' +
+          '</div>' +
+        '</div>' +
         '<div class="flex-wrap mt-3">' +
           '<button type="button" id="ts-btn-save-my" class="btn-kt-primary btn-sm-kt">💾 ' + esc(t('themeSaveMy')) + '</button>' +
           '<button type="button" id="ts-btn-save-bank" class="btn-kt-success btn-sm-kt d-none">🏦 ' + esc(t('themeSaveBank')) + '</button>' +
@@ -1031,6 +1094,23 @@
           document.documentElement.style.setProperty(cssVar, inp.value);
         });
       });
+
+      const fsInp = $('set-font-scale');
+      if (fsInp) {
+        const fsVal = $('ts-font-val');
+        const applyFs = v => {
+          const pct = Math.max(85, Math.min(130, parseInt(v, 10) || 100));
+          if (fsVal) fsVal.textContent = pct + '%';
+          if (KT.applyFontScale) KT.applyFontScale(pct, true);
+          else {
+            document.documentElement.style.fontSize = (pct / 100 * 16) + 'px';
+            try { localStorage.setItem('kt_font_scale_v1', String(pct)); } catch (e) {}
+          }
+        };
+        applyFs(fsInp.value);
+        fsInp.addEventListener('input', () => applyFs(fsInp.value));
+      }
+
       $('ts-btn-save-my').addEventListener('click', () => {
         applyThemeConfig(state.currentTheme, state.customThemeVars, true);
         renderThemeStudio_();
@@ -1051,8 +1131,6 @@
         $('ts-msg').textContent = 'Reset to VIBRANT default.';
       });
     }
-    if ($('ts-btn-save-bank')) $('ts-btn-save-bank').classList.toggle('d-none', !canEditSettings(state.user));
-    renderThemeStudio_();
 
     // 2. EOD Lock Card
     if (!$('kt-eod-theme-card')) {
