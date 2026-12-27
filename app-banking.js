@@ -904,23 +904,40 @@ function submitMemberPortalLogin() {
   btn.textContent = 'Checking...';
 
   google.script.run
-    .withSuccessHandler(function(res) {
-      btn.disabled = false;
-      btn.textContent = 'View My Passbook';
-      if (!res || !res.success) {
-        errEl.textContent = (res && res.message) ? res.message : 'Invalid Mobile or PIN.';
+    .withSuccessHandler(function(loginRes) {
+      if (!loginRes || !loginRes.success || !loginRes.memberToken) {
+        btn.disabled = false;
+        btn.textContent = 'View My Passbook';
+        errEl.textContent = (loginRes && loginRes.message) ? loginRes.message : 'Invalid Mobile or PIN.';
         errEl.style.display = 'block';
         return;
       }
-      renderMemberPortalDashboard_(res);
+      google.script.run
+        .withSuccessHandler(function(res) {
+          btn.disabled = false;
+          btn.textContent = 'View My Passbook';
+          if (!res || !res.success) {
+            errEl.textContent = (res && res.message) ? res.message : 'Unable to load passbook.';
+            errEl.style.display = 'block';
+            return;
+          }
+          renderMemberPortalDashboard_(res);
+        })
+        .withFailureHandler(function(err) {
+          btn.disabled = false;
+          btn.textContent = 'View My Passbook';
+          errEl.textContent = (err && err.message) ? err.message : 'Unable to load passbook.';
+          errEl.style.display = 'block';
+        })
+        .getMemberPortalData(loginRes.memberToken);
     })
     .withFailureHandler(function(err) {
       btn.disabled = false;
       btn.textContent = 'View My Passbook';
-      errEl.textContent = (err && err.message) ? err.message : 'Unable to load passbook.';
+      errEl.textContent = (err && err.message) ? err.message : 'Unable to verify login.';
       errEl.style.display = 'block';
     })
-    .getMemberPortalData(appId, mobile, pin);
+    .memberPortalLogin(mobile, pin, appId);
 }
 
 function renderMemberPortalDashboard_(res) {
