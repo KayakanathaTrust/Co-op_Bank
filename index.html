@@ -1,15 +1,13 @@
 <!DOCTYPE html>
 <html lang="kn">
 <head>
-  <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f4c81">
   <title>Kayakanatha Trust - Co-Op Bank Andolana</title>
-  <link rel="stylesheet" href="styles.css">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body data-theme="VIBRANT">
 
@@ -63,14 +61,20 @@
       <div class="card-body-pad">
         <div id="login-alert" class="kt-alert kt-alert-danger d-none" role="alert"></div>
 
-        <!-- Step 1: App ID + Mobile -->
+        <!-- Step 1: App ID (Fixed) + Society Name Preview + Mobile -->
         <div id="login-step-1">
           <h2 class="step-heading" data-i18n="s1Title">ಸೊಸೈಟಿ &amp; ಮೊಬೈಲ್ ಪರಿಶೀಲನೆ</h2>
           <p class="step-helper" data-i18n="s1Help">ನಿಮ್ಮ Society App ID ಮತ್ತು ನೋಂದಾಯಿತ 10 ಅಂಕಿಯ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ ನಮೂದಿಸಿ.</p>
           <form id="form-step-1" autocomplete="off">
             <div class="form-group">
-              <label for="inp-app-id" class="form-label-lg" data-i18n="lblAppId">Society App ID</label>
+              <div class="flex-between" style="margin-bottom:4px;">
+                <label for="inp-app-id" class="form-label-lg" style="margin:0;" data-i18n="lblAppId">Society App ID</label>
+                <button type="button" id="btn-change-app-id" class="btn-back-link d-none" style="font-size:12px;">ಬದಲಾಯಿಸಿ (Change)</button>
+              </div>
               <input type="text" id="inp-app-id" class="input-touch" data-i18n-ph="phAppId" placeholder="10001" maxlength="16" style="text-transform:uppercase;font-weight:700;letter-spacing:.5px;">
+              <div id="s1-society-preview" class="d-none" style="margin-top:6px;padding:7px 10px;border-radius:8px;background:#eef6ff;border:1px solid #bfdbfe;color:#0f4c81;font-weight:700;font-size:13px;">
+                🏦 <span id="s1-society-name">-</span>
+              </div>
             </div>
             <div class="form-group">
               <label for="inp-mobile" class="form-label-lg" data-i18n="lblMobile">ಮೊಬೈಲ್ ಸಂಖ್ಯೆ</label>
@@ -83,9 +87,9 @@
           </form>
         </div>
 
-        <!-- Step 2: Masked Email Verification -->
+        <!-- Step 2: Masked Email Verification + 6-Digit Email OTP -->
         <div id="login-step-2" class="d-none">
-          <h2 class="step-heading" data-i18n="s2Title">ಇಮೇಲ್ ಪರಿಶೀಲನೆ</h2>
+          <h2 class="step-heading" data-i18n="s2Title">ಇಮೇಲ್ OTP ಪರಿಶೀಲನೆ</h2>
           <div class="identity-box">
             <div id="s2-name" class="identity-name">-</div>
             <span id="s2-role" class="role-badge">-</span>
@@ -99,12 +103,22 @@
               <label for="inp-email" class="form-label-lg" data-i18n="lblEmail">ಪೂರ್ಣ ಇಮೇಲ್ ID ನಮೂದಿಸಿ</label>
               <input type="email" id="inp-email" class="input-touch input-lg-touch" placeholder="name@example.com" required>
             </div>
-            <button type="submit" id="btn-s2" class="btn-kt-primary" data-i18n="btnVerifyEmail">ಇಮೇಲ್ ದೃಢೀಕರಿಸಿ</button>
+            <button type="button" id="btn-send-otp" class="btn-kt-primary" style="margin-bottom:10px;">Email ಗೆ OTP ಕಳುಹಿಸಿ</button>
+
+            <div id="wrap-otp-box" class="d-none">
+              <div class="form-group">
+                <label for="inp-otp" class="form-label-lg">6 ಅಂಕಿಯ Email OTP</label>
+                <input type="tel" id="inp-otp" class="input-touch input-lg-touch pin-input" inputmode="numeric" maxlength="6" placeholder="••••••">
+                <div id="otp-hint" class="form-hint" style="margin-top:4px;"></div>
+              </div>
+              <button type="submit" id="btn-s2" class="btn-kt-success">OTP ದೃಢೀಕರಿಸಿ &amp; ಮುಂದುವರೆಯಿರಿ</button>
+            </div>
+
             <button type="button" id="btn-back-s1" class="btn-kt-back" data-i18n="btnBack">ಹಿಂದೆ</button>
           </form>
         </div>
 
-        <!-- Step 3: Set PIN / Verify PIN -->
+        <!-- Step 3: Set PIN / Verify PIN (Fast Daily Login) -->
         <div id="login-step-3" class="d-none">
           <h2 id="s3-title" class="step-heading" data-i18n="s3lTitle">PIN ಲಾಗಿನ್</h2>
           <p id="s3-help" class="step-helper" data-i18n="s3lHelp">ಲಾಗಿನ್ ಪೂರ್ಣಗೊಳಿಸಲು ನಿಮ್ಮ 4–6 ಅಂಕಿಯ PIN ನಮೂದಿಸಿ.</p>
@@ -125,6 +139,7 @@
               <input type="password" id="inp-pin-confirm" class="input-touch input-lg-touch pin-input" inputmode="numeric" minlength="4" maxlength="6" placeholder="••••">
             </div>
             <button type="submit" id="btn-s3" class="btn-kt-success" data-i18n="btnLogin">ಲಾಗಿನ್ ಆಗಿ</button>
+            <button type="button" id="btn-forgot-pin" class="btn-back-link" style="display:block;margin:10px auto 0;font-size:13px;">PIN ಮರೆತಿದ್ದೀರಾ? (Email OTP ಮೂಲಕ Reset ಮಾಡಿ)</button>
             <button type="button" id="btn-back-s2" class="btn-kt-back" data-i18n="btnBack">ಹಿಂದೆ</button>
           </form>
         </div>
@@ -137,13 +152,13 @@
             <div id="setup-bank-name" class="identity-name">-</div>
             <span id="setup-app-id" class="role-badge">App ID: -</span>
             <div class="masked-line" style="margin-top:8px;font-size:12px;line-height:1.5;">
-              1. ನಿಮ್ಮ Gmail ನಲ್ಲಿ <b>1 ಖಾಲಿ Google Sheet</b> &amp; <b>1 Drive Folder</b> ರಚಿಸಿ.<br>
-              2. ಎರಡನ್ನೂ ಈ Email ಗೆ <b>Editor</b> ಆಗಿ Share ಮಾಡಿ:<br>
+1. ನಿಮ್ಮ Gmail ನಲ್ಲಿ <b>1 ಖಾಲಿ Google Sheet</b> &amp; <b>1 Drive Folder</b> ರಚಿಸಿ.<br>
+2. ಎರಡನ್ನೂ ಈ Email ಗೆ <b>Editor</b> ಆಗಿ Share ಮಾಡಿ:<br>
               <div style="display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap;">
                 <code id="setup-trust-email" style="background:#e7f1ff;color:#084298;padding:4px 8px;border-radius:6px;font-weight:700;font-size:12px;">kayakanathatrust@gmail.com</code>
                 <button type="button" id="btn-copy-trust-email" class="btn-outline-kt" style="width:auto;padding:4px 10px;font-size:11px;margin:0;">Copy</button>
               </div>
-              3. ಎರಡರ ಲಿಂಕ್‌ಗಳನ್ನು ಕೆಳಗೆ Paste ಮಾಡಿ Setup ಪೂರ್ಣಗೊಳಿಸಿ.
+3. ಎರಡರ ಲಿಂಕ್‌ಗಳನ್ನು ಕೆಳಗೆ Paste ಮಾಡಿ Setup ಪೂರ್ಣಗೊಳಿಸಿ.
             </div>
           </div>
           <form id="form-drive-setup" autocomplete="off">
@@ -1388,7 +1403,7 @@
                SECTION 7.6: BANKING SHELL, SETTINGS, MOBILE NAV & MODALS
                ================================================================= -->
 
-          <!-- TAB 8: CORE BANKING WORKSPACE (Populated by App_Banking.html) -->
+          <!-- TAB 8: CORE BANKING WORKSPACE (Populated by app-banking.js) -->
           <section id="tab-banking" class="stack-col d-none"></section>
 
           <!-- TAB 9: BANK SETTINGS -->
@@ -1582,16 +1597,10 @@
   <div id="print-area" class="print-only"></div>
 
   <!-- CLIENT MODULES -->
-  <script src="kt-gas-shim.js"></script>
-  <script src="language.js"></script>
-  <script src="app-core.js"></script>
-  <script src="app-modules.js"></script>
-  <script src="app-banking.js"></script>
-  <!-- CLIENT MODULES -->
-  <script src="kt-gas-shim.js?v=5"></script>
-  <script src="language.js?v=5"></script>
-  <script src="app-core.js?v=5"></script>
-  <script src="app-modules.js?v=5"></script>
-  <script src="app-banking.js?v=5"></script>
+  <script src="kt-gas-shim.js?v=6"></script>
+  <script src="language.js?v=6"></script>
+  <script src="app-core.js?v=6"></script>
+  <script src="app-modules.js?v=6"></script>
+  <script src="app-banking.js?v=6"></script>
 </body>
 </html>
