@@ -1250,6 +1250,11 @@
   function handleStep2Submit(e) {
     e.preventDefault();
     hideAlert('login-alert');
+    const otpBox = $('wrap-otp-box');
+    if (otpBox && otpBox.classList.contains('d-none')) {
+      handleSendEmailOtp();
+      return;
+    }
     const email = String(($('inp-email') && $('inp-email').value) || '').trim();
     const otp = String(($('inp-otp') && $('inp-otp').value) || '').replace(/\D/g, '');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showAlert('login-alert', t('errEmail'), 'danger'); return; }
