@@ -236,7 +236,15 @@
     if (!eff.length) return true;
     return !hasAnyRole(user, ['Super Admin', 'Director', 'Jilla Admin', 'Taluku Manager', 'Cashier']);
   }
+  
+function isPanchayathAgent(user) {
+    return hasAnyRole(user, ['Panchayath Pigmi Agent', 'Panchayath Agent'])
+      && !hasAnyRole(user, ['Super Admin', 'Director', 'Jilla Admin', 'Taluku Manager', 'Cashier']);
+  }
 
+  function isVillageAgentOnly(user) {
+    return isFieldAgentOnly(user) && !isPanchayathAgent(user);
+  }
   function isReadOnlyRole(user) {
     return hasAnyRole(user, ['Director', 'Jilla Admin']) && !hasAnyRole(user, ['Super Admin', 'Taluku Manager', 'Cashier']);
   }
@@ -1020,11 +1028,19 @@
   function applyRoleVisibility() {
     const u = state.user;
     const pureAgent = isFieldAgentOnly(u);
+    const villageOnly = isVillageAgentOnly(u);
     const staffAllowed = canManageStaff(u);
+
     if ($('nav-btn-cashier')) $('nav-btn-cashier').classList.toggle('d-none', pureAgent);
     if ($('qa-btn-cashier')) $('qa-btn-cashier').classList.toggle('d-none', pureAgent);
+
     if ($('nav-btn-staff')) $('nav-btn-staff').classList.toggle('d-none', !staffAllowed);
     if ($('qa-btn-staff')) $('qa-btn-staff').classList.toggle('d-none', !staffAllowed);
+
+    // Village Pigmi Agent ಗೆ Banking ಪೂರ್ತಿ ಹೈಡ್ (Panchayath Agent ಗೆ Pool ಗಾಗಿ ಮಾತ್ರ ಇರುತ್ತದೆ)
+    if ($('nav-btn-banking')) $('nav-btn-banking').classList.toggle('d-none', villageOnly);
+    if ($('qa-btn-banking')) $('qa-btn-banking').classList.toggle('d-none', villageOnly);
+
     if ($('nav-btn-settings')) $('nav-btn-settings').classList.toggle('d-none', false);
     applyReadOnlyGuards();
   }
@@ -1075,6 +1091,7 @@
     if (allowedTabs.indexOf(tabName) === -1) tabName = 'home';
     if (tabName === 'cashier' && isFieldAgentOnly(state.user)) tabName = 'home';
     if (tabName === 'staff' && !canManageStaff(state.user)) tabName = 'home';
+    if (tabName === 'banking' && isVillageAgentOnly(state.user)) tabName = 'home';
 
     state.activeTab = tabName;
     closeMobileDrawer();
@@ -1686,6 +1703,10 @@
         }
         state.lastHomeRes = res;
         renderHomeDashboard(res);
+        // Smart "Today's Pending Work" Card refresh
+        if (window.KT && typeof window.KT.refreshPendingTasks === 'function') {
+          window.KT.refreshPendingTasks(false);
+        }
       })
       .catch(err => {
         if (grid && !state.lastHomeRes) grid.innerHTML = '';
@@ -2261,12 +2282,14 @@
     return '<svg xmlns="http://www.w3.org/2000/svg" width="' + px + '" height="' + px + '" viewBox="0 0 ' + px + ' ' + px + '" style="background:#fff;padding:8px;border-radius:12px;border:1px solid #cbd5e1;">' + rects + '</svg>';
   }
 
-  // Expose shared core API for app-modules.js & app-banking.js
-  window.KT = {
+  // Expose shared core API for app-modules.js, app-banking.js & app-tasks.js
+  // (Object.assign ಬಳಸಿದ್ದರಿಂದ app-tasks.js ನ KT.makeSearchableSelect ಅಳಿಸಿಹೋಗುವುದಿಲ್ಲ!)
+  window.KT = Object.assign(window.KT || {}, {
     $, state, t, esc, toNum, round2, formatInr, maskInr, formatInrPlain,
     todayDdMmYyyy, monthStartDdMmYyyy,
     showAlert, hideAlert, setBtnLoading,
     getEffectiveRoles, hasAnyRole, isGlobalUser, isFieldAgentOnly,
+    isPanchayathAgent, isVillageAgentOnly,
     isReadOnlyRole, isAgentRole, getAppointableRoles, canEnterTransactions,
     canManageDeposits, canManageStaff, canEditSettings,
     callServer, clearClientCache, _instantCacheInstalled: true, compressImage,
@@ -2278,11 +2301,12 @@
     applyThemeConfig, loadSavedTheme, resetCustomTheme,
     applyFontScale, loadSavedFontScale, generateQrSvg,
     moduleLoaders, onLangListeners
-  };
+  });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', bootApp);
   } else {
     bootApp();
   }
+})();
 })();
