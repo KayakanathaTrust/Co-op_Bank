@@ -1287,7 +1287,7 @@
     setBtnLoading('btn-s3', true, t('verifyingText'));
 
     const callPromise = (state.login.otpVerified && isSetupOrReset)
-      ? callServer('authVerifyEmailOtpAndSetPin', state.login.staffId, state.login.verifiedEmail, state.login.otpCode, pin, state.login.appId)
+      ? callServer('authVerifyEmailOtpAndSetPin', state.login.staffId, state.login.otpCode, pin, state.login.appId)
       : callServer('authStep3_VerifyPin', state.login.staffId, pin, state.login.appId);
 
     callPromise
