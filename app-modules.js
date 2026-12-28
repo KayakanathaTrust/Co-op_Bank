@@ -1571,11 +1571,15 @@ if ($('ts-btn-save-bank')) $('ts-btn-save-bank').classList.toggle('d-none', !can
     $('rp-btn-stmt-email').addEventListener('click', () => {
       if (!rpState.lastStmt || !rpState.lastStmt.member) return;
       setBtnLoading('rp-btn-stmt-email', true, 'Sending...');
-      callServer('emailMemberStatement', state.sessionToken, { memberId: rpState.lastStmt.member.memberId, fromDate: String($('rp-stmt-from').value || '').trim(), toDate: String($('rp-stmt-to').value || '').trim() })
-        .then(res => { showAlert('rp-alert', (res && res.message) || t('errServer'), res && res.success ? 'success' : 'danger'); if (res && res.emailQuotaRemaining !== undefined) $('rp-stmt-quota').textContent = t('rpEmailQuota') + ' ' + res.emailQuotaRemaining; })
+      callServer('sendMemberStatementEmail', state.sessionToken, { memberId: rpState.lastStmt.member.memberId, fromDate: String($('rp-stmt-from').value || '').trim(), toDate: String($('rp-stmt-to').value || '').trim() })
+        .then(res => {
+          showAlert('rp-alert', (res && res.message) || t('errServer'), res && res.success ? 'success' : 'danger');
+          const q = res && (res.remainingEmailQuota !== undefined ? res.remainingEmailQuota : res.emailQuotaRemaining);
+          if (q !== undefined) $('rp-stmt-quota').textContent = t('rpEmailQuota') + ' ' + q;
+        })
         .catch(err => showAlert('rp-alert', err.message, 'danger')).finally(() => setBtnLoading('rp-btn-stmt-email', false));
     });
-    $('rp-btn-load-audit').addEventListener('click', loadAuditLogs);
+   $('rp-btn-load-audit').addEventListener('click', loadAuditLogs);
 
     $('set-btn-refresh').addEventListener('click', loadSettingsModule);
     $('set-form').addEventListener('submit', handleSettingsSubmit);
