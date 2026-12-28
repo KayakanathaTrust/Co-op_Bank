@@ -1273,7 +1273,7 @@
     setLoginStep(3);
     setTimeout(() => $('inp-pin').focus(), 80);
   }
-
+ 
   function handleStep3Submit(e) {
     e.preventDefault();
     hideAlert('login-alert');
