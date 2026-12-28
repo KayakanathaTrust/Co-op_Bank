@@ -587,7 +587,12 @@
   const lnState = { loans: [], members: [], filter: 'ALL', search: '', defaultRate: 12, activeModalLoan: null };
 
   function ensureLoanOverduePanel_() {
-    if ($('ln-overdue-panel')) return;
+    const pureAgent = isFieldAgentOnly(state.user);
+    if ($('ln-overdue-panel')) {
+      $('ln-overdue-panel').classList.toggle('d-none', pureAgent);
+      return;
+    }
+    if (pureAgent) return; // Pigmy Agent ಗೆ Overdue/NPA Tracker ಬೇಡ
     const host = $('tab-loans');
     if (!host) return;
     const card = document.createElement('div');
@@ -630,142 +635,14 @@
       }).catch(err => { tb.innerHTML = '<tr><td colspan="4" class="text-center text-danger py-2">' + esc(err.message) + '</td></tr>'; });
     });
   }
-
-  function setLoanSubTab(which) {
-    $('ln-tab-queue').classList.toggle('active', which === 'queue');
-    $('ln-tab-apply').classList.toggle('active', which === 'apply');
-    $('ln-panel-queue').classList.toggle('d-none', which !== 'queue');
-    $('ln-panel-apply').classList.toggle('d-none', which !== 'apply');
-  }
-
-  function calcEmiLocal(principal, annualRate, months) {
-    const P = Math.max(0, toNum(principal)), n = Math.max(1, Math.floor(toNum(months))), r = Math.max(0, toNum(annualRate)) / 1200;
-    if (P <= 0) return { emi: 0, totalInterest: 0, totalPayable: 0 };
-    const emi = r === 0 ? (P / n) : (P * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
-    const totalPayable = emi * n;
-    return { emi: round2(emi), totalPayable: round2(totalPayable), totalInterest: round2(totalPayable - P) };
-  }
-
-  function updateLoanEmiPreview() {
-    const amt = toNum($('ln-req-amt').value), rate = toNum($('ln-rate').value), tenure = toNum($('ln-tenure').value) || 12;
-    const calc = calcEmiLocal(amt, rate, tenure);
-    $('ln-emi-val').textContent = formatInr(calc.emi, true);
-    $('ln-int-val').textContent = formatInr(calc.totalInterest, true);
-    $('ln-tot-val').textContent = formatInr(calc.totalPayable, true);
-    $('ln-g2').required = amt > 25000;
-    $('ln-g2-req-hint').style.color = amt > 25000 ? 'var(--kt-red)' : 'var(--kt-text-light)';
-  }
-
-  function populateLoanDropdowns() {
-    if ($('ln-type') && !$('ln-type').options.length) {
-      $('ln-type').innerHTML = LOAN_TYPES.map(x => '<option value="' + esc(x) + '">' + esc(x) + '</option>').join('');
-    }
-    const opts = ['<option value="">-- Select Member --</option>'].concat(
-      (lnState.members || []).map(m => '<option value="' + esc(m.memberId) + '">' + esc(m.memberName + ' (' + m.memberId + ')' + (m.village ? ' - ' + m.village : '')) + '</option>')
-    ).join('');
-    $('ln-applicant').innerHTML = opts; $('ln-g1').innerHTML = opts; $('ln-g2').innerHTML = opts;
-  }
-
-  function renderLoanChainHtml(loan) {
-    const status = String(loan.status || 'PENDING').toUpperCase(), stage = String(loan.stage || '');
-    const steps = [
-      { key: 'PENDING_TALUK', label: t('lnStageTaluk'), done: Boolean(loan.talukApprovedBy) },
-      { key: 'PENDING_JILLA', label: t('lnStageJilla'), done: Boolean(loan.jillaApprovedBy) },
-      { key: 'PENDING_SUPER', label: t('lnStageSuper'), done: Boolean(loan.superApprovedBy) }
-    ];
-    return '<div class="loan-chain">' + steps.map(st => {
-      let cls = '';
-      if (status === 'REJECTED' && stage === st.key) cls = 'rejected';
-      else if (st.done || status === 'APPROVED' || status === 'CLOSED') cls = 'done';
-      else if (status === 'PENDING' && stage === st.key) cls = 'active';
-      return '<div class="chain-step ' + cls + '">' + esc(st.label) + '</div>';
-    }).join('') + '</div>';
-  }
-
-  function renderLoansQueue() {
-    let pendingCnt = 0, actionCnt = 0, approvedSum = 0;
-    (lnState.loans || []).forEach(l => {
-      const st = String(l.status || '').toUpperCase();
-      if (st === 'PENDING') pendingCnt += 1;
-      if (l.canAct) actionCnt += 1;
-      if (st === 'APPROVED') approvedSum += toNum(l.amountApproved || l.amountRequested);
-    });
-    $('ln-kpi-total').textContent = String((lnState.loans || []).length);
-    $('ln-kpi-pending').textContent = String(pendingCnt);
-    $('ln-kpi-action').textContent = String(actionCnt);
-    $('ln-kpi-approved').textContent = formatInr(approvedSum);
-    updateNavBadges(undefined, actionCnt);
-
-    const flt = lnState.filter, q = lnState.search;
-    const list = (lnState.loans || []).filter(l => {
-      const st = String(l.status || '').toUpperCase();
-      if (flt === 'ACTION' && !l.canAct) return false;
-      if (flt === 'PENDING' && st !== 'PENDING') return false;
-      if (flt === 'APPROVED' && st !== 'APPROVED') return false;
-      if (flt === 'REJECTED' && st !== 'REJECTED') return false;
-      if (q && [l.loanId, l.memberName, l.memberId, l.loanType, l.village, l.guarantor1Name, l.guarantor2Name].join(' ').toLowerCase().indexOf(q) === -1) return false;
-      return true;
-    });
-    const wrap = $('ln-queue-list');
-    if (!list.length) { wrap.innerHTML = '<div class="text-muted text-center py-3" style="grid-column:1/-1;">' + esc(t('lnNoLoans')) + '</div>'; return; }
-    wrap.innerHTML = list.map(l => {
-      const st = String(l.status || 'PENDING').toUpperCase();
-      const badgeCls = st === 'APPROVED' ? 'badge-status-ok' : (st === 'REJECTED' ? 'badge-status-danger' : (st === 'CLOSED' ? 'badge-inactive' : 'badge-status-warn'));
-      return '<div class="loan-card">' +
-        '<div class="flex-between"><div><div class="item-name">' + esc(l.memberName || l.memberId) + '</div><div class="item-sub">' + esc(l.loanId) + ' • ' + esc(l.loanType) + (l.village ? ' • ' + esc(l.village) : '') + '</div></div><span class="role-badge ' + badgeCls + '">' + esc(st) + '</span></div>' +
-        '<div class="grid-3 mt-1">' +
-          '<div class="stat-mini"><div class="stat-mini-label">Amount</div><div class="stat-mini-val">' + esc(formatInr(l.amountApproved || l.amountRequested)) + '</div></div>' +
-          '<div class="stat-mini"><div class="stat-mini-label">Rate / Tenure</div><div class="stat-mini-val">' + esc(l.interestRatePct) + '% / ' + esc(l.tenureMonths) + 'm</div></div>' +
-          '<div class="stat-mini"><div class="stat-mini-label">EMI</div><div class="stat-mini-val text-primary">' + esc(formatInr(l.emi || calcEmiLocal(l.amountApproved || l.amountRequested, l.interestRatePct, l.tenureMonths).emi)) + '</div></div>' +
-        '</div>' +
-        '<div class="item-sub">G1: <strong>' + esc(l.guarantor1Name || l.guarantor1Id || '-') + '</strong>' + (l.guarantor2Id ? ' | G2: <strong>' + esc(l.guarantor2Name || l.guarantor2Id) + '</strong>' : '') + '</div>' +
-        (l.rejectionReason ? '<div class="text-danger fw-bold" style="font-size:0.86rem;">Reason: ' + esc(l.rejectionReason) + '</div>' : '') +
-        renderLoanChainHtml(l) +
-        '<div class="flex-wrap mt-2">' +
-          (l.canAct ? '<button type="button" class="btn-kt-success btn-sm-kt ln-act-btn" data-id="' + esc(l.loanId) + '">✓ ' + esc(t('lnBtnApprove')) + ' / ' + esc(t('lnBtnReject')) + '</button>' : '') +
-          '<button type="button" class="btn-outline-kt btn-sm-kt ln-print-btn" data-id="' + esc(l.loanId) + '">🖨 ' + esc(t('lnBtnPrintSanction')) + '</button>' +
-        '</div></div>';
-    }).join('');
-    wrap.querySelectorAll('.ln-act-btn').forEach(btn => btn.addEventListener('click', () => {
-      const l = lnState.loans.find(x => x.loanId === btn.getAttribute('data-id')); if (l) openLoanActionModal(l);
-    }));
-    wrap.querySelectorAll('.ln-print-btn').forEach(btn => btn.addEventListener('click', () => openReprintDocument('LOAN_SANCTION', btn.getAttribute('data-id'))));
-  }
-
-  function openLoanActionModal(loan) {
-    lnState.activeModalLoan = loan; hideAlert('ml-alert');
-    $('ml-summary').innerHTML =
-      '<div class="preview-row"><span>Loan ID</span><strong>' + esc(loan.loanId) + '</strong></div>' +
-      '<div class="preview-row"><span>Member</span><strong>' + esc(loan.memberName + ' (' + loan.memberId + ')') + '</strong></div>' +
-      '<div class="preview-row"><span>Requested</span><strong>' + esc(formatInr(loan.amountRequested, true)) + '</strong></div>' +
-      '<div class="preview-row"><span>Stage</span><strong>' + esc(loan.stageLabel || loan.stage) + '</strong></div>';
-    $('ml-approved-amt').value = String(round2(loan.amountApproved || loan.amountRequested));
-    $('ml-rate').value = String(toNum(loan.interestRatePct || lnState.defaultRate));
-    $('ml-tenure').value = String(toNum(loan.tenureMonths || 12));
-    $('ml-reject-reason').value = '';
-    $('modal-loan-action').classList.remove('d-none');
-  }
-
-  function closeLoanActionModal() { lnState.activeModalLoan = null; $('modal-loan-action').classList.add('d-none'); }
-
-  function processLoanDecision(decision) {
-    const loan = lnState.activeModalLoan; if (!loan) return;
-    hideAlert('ml-alert');
-    const reason = String($('ml-reject-reason').value || '').trim();
-    if (decision === 'REJECT' && reason.length < 5) { showAlert('ml-alert', t('lnErrRejectReason'), 'danger'); return; }
-    const btnId = decision === 'APPROVE' ? 'ml-btn-approve' : 'ml-btn-reject';
-    setBtnLoading(btnId, true, t('savingText'));
-    callServer('processLoanApprovalStep', state.sessionToken, {
-      loanId: loan.loanId, decision: decision, approvedAmount: round2($('ml-approved-amt').value),
-      interestRatePct: toNum($('ml-rate').value), tenureMonths: parseInt($('ml-tenure').value, 10) || 12, rejectionReason: reason
-    }).then(res => {
-      if (!res || !res.success) { showAlert('ml-alert', (res && res.message) || t('errServer'), 'danger'); return; }
-      closeLoanActionModal(); showAlert('ln-alert', res.message || 'Loan updated.', 'success'); loadLoansModule();
-    }).catch(err => showAlert('ml-alert', err.message, 'danger')).finally(() => setBtnLoading(btnId, false));
-  }
-
   function loadLoansModule() {
-    hideAlert('ln-alert'); ensureLoanOverduePanel_();
+    hideAlert('ln-alert');
+    ensureLoanOverduePanel_();
+    const pureAgent = isFieldAgentOnly(state.user);
+    if (pureAgent && $('ln-filter-strip')) {
+      const actBtn = $('ln-filter-strip').querySelector('[data-filter="ACTION"]');
+      if (actBtn) actBtn.classList.add('d-none');
+    }
     if (!lnState.loans.length) $('ln-queue-list').innerHTML = '<div class="text-center py-3" style="grid-column:1/-1;"><div class="spinner-border"></div></div>';
     callServer('getLoansWorkspaceData', state.sessionToken)
       .then(res => {
@@ -773,7 +650,15 @@
         lnState.loans = res.loans || []; lnState.members = res.members || [];
         lnState.defaultRate = toNum(res.defaultInterestRatePct || 12);
         $('ln-rate').value = String(lnState.defaultRate);
-        populateLoanDropdowns(); updateLoanEmiPreview(); renderLoansQueue();
+        populateLoanDropdowns();
+        if (window.KT && typeof window.KT.makeSearchableSelect === 'function') {
+          window.KT.makeSearchableSelect('ln-applicant', 'Search Applicant Member...');
+          window.KT.makeSearchableSelect('ln-g1', 'Search Guarantor 1...');
+          window.KT.makeSearchableSelect('ln-g2', 'Search Guarantor 2...');
+        }
+        updateLoanEmiPreview();
+        renderLoansQueue();
+        if (pureAgent) setLoanSubTab('apply');
       }).catch(err => showAlert('ln-alert', err.message, 'danger'));
   }
 
