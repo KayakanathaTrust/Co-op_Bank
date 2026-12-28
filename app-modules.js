@@ -800,19 +800,32 @@
     }).catch(err => showAlert('ln-alert', err.message, 'danger')).finally(() => setBtnLoading('ln-btn-apply', false));
   }
 
-  /* ============================================================================
-   * SECTION 11.4: REPORTS, STATEMENT, EMAIL, AUDIT & P&L/BS (#tab-reports)
-   * ============================================================================ */
+/* ============================================================================
+  - SECTION 11.4: REPORTS, STATEMENT, EMAIL, AUDIT & P&L/BS (#tab-reports)
+  - ============================================================================ */
 
   const rpState = { subTab: 'coll', meta: null, summary: null, collections: [], dailySummary: [], agentSummary: [], remittances: [], lastStmt: null, filtersReady: false };
 
   function ensureAuditPnlCard_() {
+    if (!$('rp-pnl-tab-btn')) {
+      const refBtn = document.querySelector('[data-rp="audit"]');
+      if (refBtn && refBtn.parentNode) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'rp-pnl-tab-btn';
+        btn.className = refBtn.className.replace('active', '').trim();
+        btn.setAttribute('data-rp', 'pnl');
+        btn.textContent = 'P&L & Balance Sheet';
+        btn.addEventListener('click', () => setReportSubTab('pnl'));
+        refBtn.parentNode.insertBefore(btn, refBtn);
+      }
+    }
     if ($('rp-pnl-card')) return;
     const host = $('tab-reports');
     if (!host) return;
     const card = document.createElement('div');
     card.id = 'rp-pnl-card';
-    card.className = 'kt-card mt-3';
+    card.className = 'kt-card mt-3 d-none';
     card.innerHTML =
       '<div class="flex-between mb-2">' +
         '<div><h3 class="m-0">Co-Op Audit Report (P&amp;L &amp; Balance Sheet)</h3><div class="item-sub">Income &amp; Expenditure + Live Balance Sheet Snapshot</div></div>' +
@@ -820,10 +833,20 @@
           '<input id="rp-pnl-from" class="input-touch" style="max-width:130px;" placeholder="DD/MM/YYYY" value="' + esc(monthStartDdMmYyyy()) + '">' +
           '<input id="rp-pnl-to" class="input-touch" style="max-width:130px;" placeholder="DD/MM/YYYY" value="' + esc(todayDdMmYyyy()) + '">' +
           '<button type="button" id="rp-btn-load-pnl" class="btn-kt-primary btn-sm-kt">Generate Audit</button>' +
+          '<button type="button" id="rp-btn-print-pnl" class="btn-outline-kt btn-sm-kt d-none">🖨 A4 Print</button>' +
         '</div>' +
       '</div>' +
       '<div id="rp-pnl-result" class="text-muted">Click Generate Audit to view P&amp;L and Balance Sheet.</div>';
     host.appendChild(card);
+
+    $('rp-btn-print-pnl').addEventListener('click', () => {
+      const resHtml = $('rp-pnl-result') ? $('rp-pnl-result').innerHTML : '';
+      if (!resHtml) return;
+      triggerPrint('a4', '<div class="doc-preview-box">' + buildReportHeaderHtml('Co-Op Audit Report (P&L & Balance Sheet)', {
+        bankName: state.bankName,
+        periodLabel: ($('rp-pnl-from').value || 'Start') + ' to ' + ($('rp-pnl-to').value || 'Today')
+      }) + resHtml + '</div>');
+    });
 
     $('rp-btn-load-pnl').addEventListener('click', () => {
       const box = $('rp-pnl-result');
@@ -831,18 +854,36 @@
       callServer('getFinancialAuditReport', state.sessionToken, $('rp-pnl-from').value.trim(), $('rp-pnl-to').value.trim())
         .then(res => {
           if (!res || !res.success) { box.innerHTML = '<div class="text-danger">' + esc((res && res.message) || 'Error') + '</div>'; return; }
-          const pnl = res.pnl || {}, bs = res.balanceSheet || {};
+          const pnl = res.profitLoss || res.pnl || {};
+          const bs = res.balanceSheet || {};
+          const liab = bs.liabilities || {};
+          const assets = bs.assets || {};
+          const netVal = toNum(pnl.netProfit || 0);
+          $('rp-btn-print-pnl').classList.remove('d-none');
           box.innerHTML =
             '<div class="grid-2" style="gap:12px;">' +
               '<div class="preview-box"><div class="fw-800 mb-2">Income &amp; Expenditure (P&amp;L)</div>' +
+                '<div class="preview-row"><span>Loan Interest Income</span><strong>' + esc(formatInr(pnl.loanInterestIncome || 0, true)) + '</strong></div>' +
+                '<div class="preview-row"><span>Loan Penalty Income</span><strong>' + esc(formatInr(pnl.loanPenaltyIncome || 0, true)) + '</strong></div>' +
+                '<div class="preview-row"><span>Other Income</span><strong>' + esc(formatInr(pnl.otherIncome || 0, true)) + '</strong></div>' +
                 '<div class="preview-row"><span>Total Income</span><strong class="text-success">' + esc(formatInr(pnl.totalIncome || 0, true)) + '</strong></div>' +
+                '<div class="preview-row"><span>Office / Voucher Expenses</span><strong>' + esc(formatInr(pnl.officeExpenses || 0, true)) + '</strong></div>' +
+                '<div class="preview-row"><span>FD Interest Paid</span><strong>' + esc(formatInr(pnl.fdInterestPaid || 0, true)) + '</strong></div>' +
                 '<div class="preview-row"><span>Total Expenditure</span><strong class="text-danger">' + esc(formatInr(pnl.totalExpenditure || 0, true)) + '</strong></div>' +
-                '<div class="preview-row big"><span>Net Profit / Loss</span><strong>' + esc(formatInr(pnl.netProfit || 0, true)) + '</strong></div>' +
+                '<div class="preview-row big"><span>' + (netVal >= 0 ? 'Net Profit' : 'Net Loss') + '</span><strong class="' + (netVal >= 0 ? 'text-success' : 'text-danger') + '">' + esc(formatInr(netVal, true)) + '</strong></div>' +
               '</div>' +
-              '<div class="preview-box"><div class="fw-800 mb-2">Balance Sheet Snapshot</div>' +
-                '<div class="preview-row"><span>Total Assets (Loans + Cash)</span><strong>' + esc(formatInr(bs.totalAssets || 0, true)) + '</strong></div>' +
-                '<div class="preview-row"><span>Total Liabilities (Deposits + Shares)</span><strong>' + esc(formatInr(bs.totalLiabilities || 0, true)) + '</strong></div>' +
-                '<div class="preview-row"><span>FD Liability</span><strong>' + esc(formatInr(bs.fdTotal || 0, true)) + '</strong></div>' +
+              '<div class="preview-box"><div class="fw-800 mb-2">Balance Sheet Snapshot (Live)</div>' +
+                '<div class="item-sub fw-bold mb-1">LIABILITIES</div>' +
+                '<div class="preview-row"><span>Share Capital</span><strong>' + esc(formatInr(liab.shareCapital || 0, true)) + '</strong></div>' +
+                '<div class="preview-row"><span>Pigmy Deposits</span><strong>' + esc(formatInr(liab.pigmyBalance || 0, true)) + '</strong></div>' +
+                '<div class="preview-row"><span>SB Accounts</span><strong>' + esc(formatInr(liab.sbBalance || 0, true)) + '</strong></div>' +
+                '<div class="preview-row"><span>RD Accounts</span><strong>' + esc(formatInr(liab.rdBalance || 0, true)) + '</strong></div>' +
+                '<div class="preview-row"><span>FD Principal</span><strong>' + esc(formatInr(liab.fdPrincipal || bs.fdTotal || 0, true)) + '</strong></div>' +
+                '<div class="preview-row big"><span>Total Liabilities</span><strong>' + esc(formatInr(liab.total || bs.totalLiabilities || 0, true)) + '</strong></div>' +
+                '<div class="item-sub fw-bold mt-2 mb-1">ASSETS</div>' +
+                '<div class="preview-row"><span>Loan Outstanding</span><strong>' + esc(formatInr(assets.loanOutstanding || 0, true)) + '</strong></div>' +
+                '<div class="preview-row"><span>External Banks</span><strong>' + esc(formatInr(assets.externalBanks || 0, true)) + '</strong></div>' +
+                '<div class="preview-row big"><span>Total Recorded Assets</span><strong>' + esc(formatInr(assets.totalRecorded || bs.totalAssets || 0, true)) + '</strong></div>' +
               '</div>' +
             '</div>';
         }).catch(err => { box.innerHTML = '<div class="text-danger">' + esc(err.message) + '</div>'; });
@@ -855,7 +896,10 @@
     const isMainRpt = ['coll', 'daily', 'agent', 'remit'].indexOf(which) !== -1;
     $('rp-filter-card').classList.toggle('d-none', !isMainRpt);
     $('rp-kpi-bar').classList.toggle('d-none', !isMainRpt);
-    ['coll', 'daily', 'agent', 'remit', 'stmt', 'audit'].forEach(p => $('rp-panel-' + p).classList.toggle('d-none', p !== which));
+    ['coll', 'daily', 'agent', 'remit', 'stmt', 'audit'].forEach(p => {
+      if ($('rp-panel-' + p)) $('rp-panel-' + p).classList.toggle('d-none', p !== which);
+    });
+    if ($('rp-pnl-card')) $('rp-pnl-card').classList.toggle('d-none', which !== 'pnl');
     if (which === 'audit') loadAuditLogs();
   }
 
@@ -932,20 +976,26 @@
       if (!res || !res.success) { showAlert('rp-alert', (res && res.message) || t('errServer'), 'danger'); return; }
       rpState.lastStmt = res; $('rp-stmt-result').classList.remove('d-none');
       const m = res.member || {}, sum = res.summary || {};
+      const totalDep = sum.periodTotalDeposit !== undefined ? sum.periodTotalDeposit : (sum.totalDeposit || 0);
+      const liveBal = sum.currentLiveBalance !== undefined ? sum.currentLiveBalance : (sum.liveBalance !== undefined ? sum.liveBalance : (m.totalPigmyBalance || 0));
+      const quota = res.remainingEmailQuota !== undefined ? res.remainingEmailQuota : res.emailQuotaRemaining;
+
       $('rp-stmt-header').innerHTML = buildReportHeaderHtml(t('stmtTitle') + ' — ' + (m.memberName || m.memberId), {
         bankName: (res.meta && res.meta.bankName) || state.bankName, periodLabel: (res.meta && res.meta.periodLabel) || 'All Dates',
         scopeLabel: (m.memberId || '') + ' | ' + [m.village, m.taluk].filter(Boolean).join(', ')
       });
       $('rp-stmt-kpi').innerHTML =
         '<div class="kpi-box"><div class="kpi-label">' + esc(t('rpStmtOpening')) + '</div><div class="kpi-val">' + esc(formatInr(sum.openingBalance || 0, true)) + '</div></div>' +
-        '<div class="kpi-box green-kpi"><div class="kpi-label">' + esc(t('rpStmtDeposit')) + '</div><div class="kpi-val text-success">' + esc(formatInr(sum.totalDeposit || 0, true)) + '</div></div>' +
+        '<div class="kpi-box green-kpi"><div class="kpi-label">' + esc(t('rpStmtDeposit')) + '</div><div class="kpi-val text-success">' + esc(formatInr(totalDep, true)) + '</div><div class="item-sub">Cash ' + esc(formatInr(sum.periodCash || 0)) + ' • UPI ' + esc(formatInr(sum.periodUpi || 0)) + '</div></div>' +
         '<div class="kpi-box blue-kpi"><div class="kpi-label">' + esc(t('rpStmtClosing')) + '</div><div class="kpi-val text-primary">' + esc(formatInr(sum.closingBalance || 0, true)) + '</div></div>' +
-        '<div class="kpi-box"><div class="kpi-label">' + esc(t('rpStmtLive')) + '</div><div class="kpi-val">' + esc(formatInr(sum.liveBalance || m.totalPigmyBalance || 0, true)) + '</div></div>';
+        '<div class="kpi-box"><div class="kpi-label">' + esc(t('rpStmtLive')) + '</div><div class="kpi-val">' + esc(formatInr(liveBal, true)) + '</div><div class="item-sub">Share: ' + esc(formatInr(m.shareCapital || 0)) + '</div></div>';
+
       const hasEmail = Boolean(m.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m.email));
       $('rp-stmt-email-note').classList.toggle('d-none', hasEmail);
       $('rp-stmt-email-note').textContent = t('rpNoEmailWarn');
       $('rp-btn-stmt-email').disabled = !hasEmail;
-      $('rp-stmt-quota').textContent = t('rpEmailQuota') + ' ' + (res.emailQuotaRemaining !== undefined ? res.emailQuotaRemaining : '-');
+      $('rp-stmt-quota').textContent = t('rpEmailQuota') + ' ' + (quota !== undefined ? quota : '-');
+
       const txns = res.transactions || [];
       $('rp-stmt-tbody').innerHTML = txns.length
         ? txns.map(tx => '<tr><td>' + esc(tx.date) + '</td><td><strong>' + esc(tx.receiptNo) + '</strong></td><td>' + esc(tx.agentName || tx.agentId) + '</td><td>' + esc(tx.paymentMode) + '</td><td class="text-right fw-bold text-success">' + esc(formatInr(tx.amount, true)) + '</td><td class="text-right">' + esc(formatInr(tx.newBalance, true)) + '</td></tr>').join('')
@@ -959,11 +1009,14 @@
   }
 
   function buildStatementShareText(stmt) {
+    if (stmt && stmt.shareText) return stmt.shareText;
     const m = stmt.member || {}, s = stmt.summary || {};
+    const totalDep = s.periodTotalDeposit !== undefined ? s.periodTotalDeposit : (s.totalDeposit || 0);
+    const liveBal = s.currentLiveBalance !== undefined ? s.currentLiveBalance : (s.liveBalance || m.totalPigmyBalance || 0);
     return [(stmt.meta && stmt.meta.bankName) || state.bankName, t('stmtTitle'), 'Member: ' + (m.memberName || '') + ' (' + (m.memberId || '') + ')',
       t('stmtPeriod') + ' ' + ((stmt.meta && stmt.meta.periodLabel) || 'All Dates'), t('rpStmtOpening') + ': ' + formatInrPlain(s.openingBalance || 0),
-      t('rpStmtDeposit') + ': ' + formatInrPlain(s.totalDeposit || 0), t('rpStmtClosing') + ': ' + formatInrPlain(s.closingBalance || 0),
-      t('rpStmtLive') + ': ' + formatInrPlain(s.liveBalance || m.totalPigmyBalance || 0)].join('\n');
+      t('rpStmtDeposit') + ': ' + formatInrPlain(totalDep), t('rpStmtClosing') + ': ' + formatInrPlain(s.closingBalance || 0),
+      t('rpStmtLive') + ': ' + formatInrPlain(liveBal)].join('\n');
   }
 
   function loadAuditLogs() {
