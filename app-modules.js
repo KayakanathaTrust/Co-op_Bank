@@ -775,7 +775,22 @@
     });
   }
 
+  function applyReportsRoleLock_() {
+    const pureAgent = isFieldAgentOnly(state.user);
+    ['remit', 'pnl', 'audit'].forEach(key => {
+      const btn = document.querySelector('[data-rp="' + key + '"]');
+      if (btn) btn.classList.toggle('d-none', pureAgent);
+    });
+    if ($('rp-pnl-tab-btn')) $('rp-pnl-tab-btn').classList.toggle('d-none', pureAgent);
+    if (pureAgent && ['remit', 'pnl', 'audit'].indexOf(rpState.subTab) !== -1) {
+      rpState.subTab = 'coll';
+    }
+  }
+
   function setReportSubTab(which) {
+    if (isFieldAgentOnly(state.user) && ['remit', 'pnl', 'audit'].indexOf(which) !== -1) {
+      which = 'coll';
+    }
     rpState.subTab = which;
     document.querySelectorAll('[data-rp]').forEach(btn => btn.classList.toggle('active', btn.getAttribute('data-rp') === which));
     const isMainRpt = ['coll', 'daily', 'agent', 'remit'].indexOf(which) !== -1;
@@ -787,9 +802,10 @@
     if ($('rp-pnl-card')) $('rp-pnl-card').classList.toggle('d-none', which !== 'pnl');
     if (which === 'audit') loadAuditLogs();
   }
-
+  
   function loadReportsDashboard() {
     hideAlert('rp-alert'); ensureAuditPnlCard_();
+    applyReportsRoleLock_();
     const filters = {
       fromDate: String($('rp-from-date').value || '').trim(), toDate: String($('rp-to-date').value || '').trim(),
       paymentMode: $('rp-pay-mode').value || 'ALL', agentId: $('rp-agent-filter').value || 'ALL',
@@ -904,10 +920,10 @@
       t('rpStmtLive') + ': ' + formatInrPlain(liveBal)].join('\n');
   }
 
-  function loadAuditLogs() {
+ function loadAuditLogs() {
     hideAlert('rp-alert');
     $('rp-audit-tbody').innerHTML = '<tr><td colspan="7" class="text-center py-3"><div class="spinner-border"></div></td></tr>';
-    callServer('getAuditLogsData', state.sessionToken, { actionFilter: $('rp-audit-action').value || 'ALL', search: String($('rp-audit-search').value || '').trim() })
+    callServer('getAuditLogsReport', state.sessionToken, { actionFilter: $('rp-audit-action').value || 'ALL', search: String($('rp-audit-search').value || '').trim() })
       .then(res => {
         if (!res || !res.success) { showAlert('rp-alert', (res && res.message) || t('errServer'), 'danger'); return; }
         const actSel = $('rp-audit-action');
@@ -1329,13 +1345,27 @@ if ($('ts-btn-save-bank')) $('ts-btn-save-bank').classList.toggle('d-none', !can
   }
 
   function loadSettingsModule() {
-    hideAlert('set-alert'); ensureSettingsCertFields_(); ensureSettingsExtraPanels_();
+    hideAlert('set-alert');
+    ensureSettingsCertFields_();
+    ensureSettingsExtraPanels_();
+
+    const pureAgent = isFieldAgentOnly(state.user);
     const editable = canEditSettings(state.user);
+
+    // Pigmy Agent ಗೆ Theme Studio + Font Size (A-/A+) ಮಾತ್ರ ಕಾಣಿಸಲಿ!
+    const setFormCard = $('set-form') ? $('set-form').closest('.kt-card') : null;
+    if (setFormCard) setFormCard.classList.toggle('d-none', pureAgent);
+    if ($('kt-eod-theme-card')) $('kt-eod-theme-card').classList.toggle('d-none', pureAgent);
+    if ($('kt-license-trust-panel')) $('kt-license-trust-panel').classList.toggle('d-none', pureAgent);
+    if ($('kt-reg-approvals-card') && pureAgent) $('kt-reg-approvals-card').classList.add('d-none');
+    if ($('kt-ren-approvals-card') && pureAgent) $('kt-ren-approvals-card').classList.add('d-none');
+    if ($('kt-comm-settings-card') && pureAgent) $('kt-comm-settings-card').classList.add('d-none');
+    if (pureAgent) return;
+
     $('set-readonly-note').classList.toggle('d-none', editable);
     ['set-bank-name', 'set-bank-code', 'set-reg-no', 'set-bank-phone', 'set-bank-address', 'set-logo-url', 'set-cert-bg-url', 'set-upi-id', 'set-default-rate', 'set-count-upi', 'set-ui-theme', 'set-branch-cash-limit', 'set-btn-save'].forEach(id => {
       if ($(id)) $(id).disabled = !editable;
     });
-    if (isFieldAgentOnly(state.user)) { loadLicensePanel_(); return; }
     callServer('getBankSettings', state.sessionToken).then(res => {
       if (!res || !res.success) return;
       const s = res.settings || res;
