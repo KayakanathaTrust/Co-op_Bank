@@ -847,18 +847,24 @@
       if (el) el.classList.toggle('d-none', isSetup || (idx + 1 !== stepNo));
     });
     if ($('login-step-setup')) $('login-step-setup').classList.toggle('d-none', !isSetup);
-    ['pill-step-1', 'pill-step-2', 'pill-step-3'].forEach((id, idx) => {
-      const el = $(id);
-      if (!el) return;
-      el.classList.remove('active', 'done');
-      if (isSetup) { if (idx === 0) el.classList.add('active'); }
-      else {
-        if (idx + 1 < stepNo) el.classList.add('done');
-        else if (idx + 1 === stepNo) el.classList.add('active');
-      }
-    });
-  }
 
+    const p1 = $('pill-step-1');
+    const pPin = $('pill-step-3');
+    const pEmail = $('pill-step-2');
+    [p1, pPin, pEmail].forEach(el => { if (el) el.classList.remove('active', 'done'); });
+
+    if (isSetup || stepNo === 1) {
+      if (p1) p1.classList.add('active');
+    } else if (stepNo === 3) {
+      if (p1) p1.classList.add('done');
+      if (pPin) pPin.classList.add('active');
+    } else if (stepNo === 2) {
+      if (p1) p1.classList.add('done');
+      if (pPin) pPin.classList.add('done');
+      if (pEmail) pEmail.classList.add('active');
+    }
+  }
+  
   function setAppIdLocked(locked) {
     const inp = $('inp-app-id');
     const btn = $('btn-change-app-id');
