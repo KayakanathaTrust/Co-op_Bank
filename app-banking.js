@@ -696,16 +696,27 @@ function openLoadingPopup_(title) {
   }
 
   /* ============================================================================
-   * SECTION 12.5: LOAN STATEMENT, DAYBOOK (INCL. FD) & PANCHAYATH POOL
-   * ============================================================================ */
+  - SECTION 12.5: LOAN STATEMENT, DAYBOOK (INCL. FD & EXPENSES) & PANCHAYATH POOL
+  - ============================================================================ */
 
   function loadLoanStatement() {
     const KT = kt(), lid = $('bk-emi-loan').value; if (!lid) return;
     KT.callServer('getLoanStatementData', KT.state.sessionToken, lid).then(res => {
       if (!res || !res.success) { showMsg((res && res.message) || 'Error', 'danger'); return; }
-      lastLoanStmt = res; const l = res.loan || {}, sum = res.summary || {}, rows = res.repayments || [];
-      $('bk-ln-stmt-title').textContent = 'Loan: ' + (l.LoanID || lid) + ' — ' + (l.MemberName || '');
-      $('bk-ln-stmt-body').innerHTML = '<div class="preview-box mb-2"><div class="preview-row"><span>Total Paid</span><strong class="text-success">' + inr(sum.totalPaid || 0) + '</strong></div><div class="preview-row"><span>Balance</span><strong class="text-danger">' + inr(l.Balance || sum.balance || 0) + '</strong></div></div>' +
+      lastLoanStmt = res;
+      const l = res.loan || {};
+      const tot = res.totals || res.summary || {};
+      const rows = res.repayments || [];
+      const loanCode = l.loanId || l.LoanID || lid;
+      const memName = l.memberName || l.MemberName || '';
+      const outBal = tot.outstandingBalance !== undefined ? tot.outstandingBalance : (tot.balance || l.Balance || 0);
+      $('bk-ln-stmt-title').textContent = 'Loan: ' + loanCode + ' — ' + memName;
+      $('bk-ln-stmt-body').innerHTML =
+        '<div class="preview-box mb-2">' +
+          '<div class="preview-row"><span>Approved Amount</span><strong>' + inr(l.approvedAmount || 0) + '</strong></div>' +
+          '<div class="preview-row"><span>Total Paid (' + esc(tot.installmentsCount || rows.length) + ' EMIs)</span><strong class="text-success">' + inr(tot.totalPaid || 0) + '</strong></div>' +
+          '<div class="preview-row big"><span>Outstanding Balance</span><strong class="text-danger">' + inr(outBal) + '</strong></div>' +
+        '</div>' +
         '<div class="table-wrap"><table class="kt-table"><thead><tr><th>Date</th><th>Ref</th><th class="text-right">Total</th><th class="text-right">Balance</th></tr></thead><tbody>' +
         (rows.map(r => '<tr><td>' + esc(r.Date) + '</td><td>' + esc(r.RepayID) + '</td><td class="text-right">' + inr(r.TotalPaid) + '</td><td class="text-right">' + inr(r.BalanceAfter) + '</td></tr>').join('') || '<tr><td colspan="4" class="text-center text-muted">No entries</td></tr>') + '</tbody></table></div>';
       $('bk-ln-stmt-wrap').classList.remove('d-none');
@@ -716,31 +727,44 @@ function openLoadingPopup_(title) {
     const KT = kt(), dt = ($('bk-db-date').value || '').trim();
     KT.callServer('getDaybookSummary', KT.state.sessionToken, dt).then(res => {
       if (!res || !res.success) { showMsg((res && res.message) || 'Error', 'danger'); return; }
-      const r = res.receipts || {}, p = res.payments || {}; lastDaybookNetCash = num(res.netCashFlow || 0);
+      const r = res.receipts || {}, p = res.payments || {};
+      lastDaybookNetCash = num(res.netCashFlow || 0);
       const sur = $('bk-db-surplus');
       if (num(res.surplusToDeposit) > 0 && num(res.branchCashLimit) > 0) {
         sur.textContent = 'Surplus Alert: Cash exceeds ' + inr(res.branchCashLimit) + '. Deposit ' + inr(res.surplusToDeposit) + ' to BDCC/SBI.';
         sur.classList.remove('d-none');
       } else sur.classList.add('d-none');
+
+      const expList = Array.isArray(res.branchExpensesList) ? res.branchExpensesList : [];
+      const expTableHtml = expList.length
+        ? '<div class="kt-card mt-2" style="grid-column:1/-1;"><h4 class="mb-2">Today\'s Branch Expenses (' + esc(res.date || dt) + ')</h4>' +
+          '<div class="table-wrap"><table class="kt-table"><thead><tr><th>ID</th><th>Category</th><th>Paid To</th><th>Mode</th><th class="text-right">Amount</th><th>Remarks</th></tr></thead><tbody>' +
+          expList.map(x => '<tr><td>' + esc(x.ExpenseID || '-') + '</td><td>' + esc(x.Category || '-') + '</td><td>' + esc(x.PaidTo || '-') + '</td><td>' + esc(x.Mode || 'CASH') + '</td><td class="text-right fw-bold text-danger">' + inr(x.Amount || 0) + '</td><td>' + esc(x.Remarks || '-') + '</td></tr>').join('') +
+          '</tbody></table></div></div>'
+        : '';
+
       $('bk-db-body').innerHTML =
         '<div class="kt-card"><h4 class="mb-2 text-success">Receipts (In)</h4>' +
-        
           '<div class="preview-row"><span>Pigmy</span><strong>' + inr(r.pigmy) + '</strong></div>' +
           '<div class="preview-row"><span>SB / RD</span><strong>' + inr(num(r.sbDeposit) + num(r.rdInstallment)) + '</strong></div>' +
           '<div class="preview-row"><span>FD Deposits</span><strong>' + inr(r.fdDeposit || 0) + '</strong></div>' +
           '<div class="preview-row"><span>Shares / EMI</span><strong>' + inr(num(r.shares) + num(r.loanEmi)) + '</strong></div>' +
+          '<div class="preview-row"><span>Bank Withdrawal / Vouchers</span><strong>' + inr(num(r.bankWithdrawal) + num(r.vouchersIncome)) + '</strong></div>' +
           '<div class="preview-row big"><span>Total In</span><strong class="text-success">' + inr(r.total) + '</strong></div></div>' +
-          '<div class="kt-card"><h4 class="mb-2 text-danger">Payments (Out)</h4>' +
+        '<div class="kt-card"><h4 class="mb-2 text-danger">Payments (Out)</h4>' +
           '<div class="preview-row"><span>SB Withdrawal</span><strong>' + inr(p.sbWithdrawal) + '</strong></div>' +
           '<div class="preview-row"><span>FD Payouts</span><strong>' + inr(p.fdPayout || 0) + '</strong></div>' +
           '<div class="preview-row"><span>Share Refund</span><strong>' + inr(p.shareRefund) + '</strong></div>' +
           '<div class="preview-row"><span>Branch Expenses</span><strong class="text-danger">' + inr(p.branchExpenses || p.expenses || 0) + '</strong></div>' +
-          '<div class="preview-row big"><span>Net Cash Flow</span><strong class="text-primary">' + inr(res.netCashFlow) + '</strong></div></div>';
+          '<div class="preview-row"><span>Bank Deposit / Vouchers</span><strong>' + inr(num(p.bankDeposit) + num(p.vouchersExpense)) + '</strong></div>' +
+          '<div class="preview-row"><span>Total Out</span><strong class="text-danger">' + inr(p.total || 0) + '</strong></div>' +
+          '<div class="preview-row big"><span>Net Cash Flow</span><strong class="text-primary">' + inr(res.netCashFlow) + '</strong></div></div>' +
+        expTableHtml;
+
       const expCard = $('bk-card-branch-exp');
       if (expCard && KT.isReadOnlyRole) {
         expCard.classList.toggle('d-none', Boolean(KT.isReadOnlyRole(KT.state.user)));
       }
-      recalcDenoms();
       recalcDenoms();
     });
   }
@@ -757,8 +781,8 @@ function openLoadingPopup_(title) {
   }
 
   /* ============================================================================
-   * SECTION 12.6: EVENT BINDINGS
-   * ============================================================================ */
+  - SECTION 12.6: EVENT BINDINGS
+  - ============================================================================ */
 
   function bindBankingEvents() {
     const KT = kt();
@@ -773,42 +797,19 @@ function openLoadingPopup_(title) {
     $('bk-btn-pool-load').addEventListener('click', loadPoolStatus);
     document.querySelectorAll('.bk-denom-inp').forEach(inp => inp.addEventListener('input', recalcDenoms));
     $('bk-btn-ln-stmt').addEventListener('click', loadLoanStatement);
-    $('bk-btn-ln-wa').addEventListener('click', () => { if (lastLoanStmt && lastLoanStmt.loan) KT.shareWhatsApp(lastLoanStmt.loan.Mobile, 'Loan ' + lastLoanStmt.loan.LoanID + ' Balance: ' + inr(lastLoanStmt.loan.Balance)); });
+    $('bk-btn-ln-wa').addEventListener('click', () => {
+      if (lastLoanStmt && lastLoanStmt.loan) {
+        const l = lastLoanStmt.loan, tot = lastLoanStmt.totals || {};
+        KT.shareWhatsApp(l.memberMobile || l.Mobile, 'Loan ' + (l.loanId || l.LoanID) + ' Balance: ' + inr(tot.outstandingBalance || l.Balance || 0));
+      }
+    });
     $('bk-mp-btn-setpin').addEventListener('click', () => {
       const mid = $('bk-mp-mid').value.trim(), pin = $('bk-mp-newpin').value.trim();
       if (!mid || !/^\d{4}$/.test(pin)) { showMsg('Enter Member ID and 4-digit PIN.', 'danger'); return; }
       KT.callServer('setMemberPortalPin', KT.state.sessionToken, mid, pin).then(r => { showMsg((r && r.message) || 'Done', r && r.success ? 'success' : 'danger'); if (r && r.success) $('bk-mp-newpin').value = ''; });
     });
 
-    const bindForm = (formId, btnId, rpc, buildPayload) => $(formId).addEventListener('submit', e => {
-      e.preventDefault(); hideMsg(); KT.setBtnLoading(btnId, true, 'Saving...');
-      KT.callServer(rpc, KT.state.sessionToken, buildPayload()).then(res => {
-        showMsg((res && res.message) || 'Done', res && res.success ? 'success' : 'danger');
-        if (res && res.success) loadBankingOverview();
-      }).catch(err => showMsg(err.message, 'danger')).finally(() => KT.setBtnLoading(btnId, false));
-    });
-
-    bindForm('bk-form-sb-open', 'bk-btn-sb-open', 'openSbAccount', () => ({ memberId: $('bk-sb-mem').value, openingDeposit: $('bk-sb-open-amt').value, interestRatePct: $('bk-sb-rate').value }));
-    bindForm('bk-form-sb-txn', 'bk-btn-sb-txn', 'recordSbTransaction', () => ({ sbAccountNo: $('bk-sb-acc').value, txnType: $('bk-sb-type').value, mode: $('bk-sb-mode').value, amount: $('bk-sb-amt').value, refNo: $('bk-sb-ref').value }));
-    bindForm('bk-form-rd-open', 'bk-btn-rd-open', 'openRdAccount', () => ({ memberId: $('bk-rd-mem').value, monthlyAmount: $('bk-rd-monthly').value, tenureMonths: $('bk-rd-months').value, interestRatePct: $('bk-rd-rate').value }));
-    bindForm('bk-form-rd-txn', 'bk-btn-rd-txn', 'recordRdInstallment', () => ({ rdAccountNo: $('bk-rd-acc').value, amount: $('bk-rd-amt').value, mode: $('bk-rd-mode').value }));
-    bindForm('bk-form-fd-open', 'bk-btn-fd-open', 'openFdAccount', () => ({ memberId: $('bk-fd-mem').value, principal: $('bk-fd-prin').value, interestRatePct: $('bk-fd-rate').value, tenureMonths: $('bk-fd-months').value, interestType: $('bk-fd-type').value, mode: $('bk-fd-mode').value }));
-    bindForm('bk-form-share', 'bk-btn-share', 'recordShareTransaction', () => ({ memberId: $('bk-sh-mem').value, txnType: $('bk-sh-type').value, numShares: $('bk-sh-qty').value, faceValue: $('bk-sh-fv').value, mode: $('bk-sh-mode').value }));
-    bindForm('bk-form-extbank', 'bk-btn-eb-save', 'saveExternalBank', () => ({ bankName: $('bk-eb-name').value.trim(), branchName: $('bk-eb-branch').value.trim(), accountNo: $('bk-eb-acc').value.trim(), ifsc: $('bk-eb-ifsc').value.trim(), openingBalance: $('bk-eb-bal').value }));
-    bindForm('bk-form-exttxn', 'bk-btn-et-save', 'recordExternalBankTxn', () => ({ extBankId: $('bk-et-bank').value, txnType: $('bk-et-type').value, amount: $('bk-et-amt').value, chequeNo: $('bk-et-chq').value.trim(), payeeOrParty: $('bk-et-payee').value.trim(), purpose: $('bk-et-purpose').value.trim() }));
-    bindForm('bk-form-trf', 'bk-btn-trf', 'executeAccountTransfer', () => {
-      const type = $('bk-trf-type').value, fromVal = $('bk-trf-from').value, toVal = $('bk-trf-to').value;
-      const p = { transferType: type, amount: $('bk-trf-amt').value, remarks: $('bk-trf-rem').value };
-      if (type.startsWith('PIGMY_')) p.fromMemberId = fromVal; else p.fromAccountNo = fromVal;
-      if (type.endsWith('_SB')) p.toAccountNo = toVal; else p.toLoanId = toVal;
-      return p;
-    });
-    bindForm('bk-form-emi', 'bk-btn-emi', 'recordLoanRepayment', () => ({ loanId: $('bk-emi-loan').value, principalPaid: $('bk-emi-prin').value, interestPaid: $('bk-emi-int').value, penaltyPaid: $('bk-emi-pen').value, mode: $('bk-emi-mode').value, refNo: $('bk-emi-ref').value }));
-
-    updateRdEstimate(); updateFdEstimate();
-  }
-  
-if ($('bk-form-exp')) {
+    if ($('bk-form-exp')) {
       $('bk-form-exp').addEventListener('submit', e => {
         e.preventDefault(); hideMsg(); KT.setBtnLoading('bk-btn-exp', true, 'Saving...');
         KT.callServer('recordBranchExpense', KT.state.sessionToken, {
@@ -829,6 +830,34 @@ if ($('bk-form-exp')) {
         }).catch(err => showMsg(err.message, 'danger')).finally(() => KT.setBtnLoading('bk-btn-exp', false));
       });
     }
+
+    const bindForm = (formId, btnId, rpc, buildPayload) => $(formId).addEventListener('submit', e => {
+      e.preventDefault(); hideMsg(); KT.setBtnLoading(btnId, true, 'Saving...');
+      KT.callServer(rpc, KT.state.sessionToken, buildPayload()).then(res => {
+        showMsg((res && res.message) || 'Done', res && res.success ? 'success' : 'danger');
+        if (res && res.success) loadBankingOverview();
+      }).catch(err => showMsg(err.message, 'danger')).finally(() => KT.setBtnLoading(btnId, false));
+    });
+
+    bindForm('bk-form-sb-open', 'bk-btn-sb-open', 'openSbAccount', () => ({ memberId: $('bk-sb-mem').value, openingDeposit: $('bk-sb-open-amt').value, interestRatePct: $('bk-sb-rate').value }));
+    bindForm('bk-form-sb-txn', 'bk-btn-sb-txn', 'recordSbTransaction', () => ({ sbAccountNo: $('bk-sb-acc').value, txnType: $('bk-sb-type').value, mode: $('bk-sb-mode').value, amount: $('bk-sb-amt').value, refNo: $('bk-sb-ref').value }));
+    bindForm('bk-form-rd-open', 'bk-btn-rd-open', 'openRdAccount', () => ({ memberId: $('bk-rd-mem').value, monthlyAmount: $('bk-rd-monthly').value, tenureMonths: $('bk-rd-months').value, interestRatePct: $('bk-rd-rate').value }));
+    bindForm('bk-form-rd-txn', 'bk-btn-rd-txn', 'recordRdInstallment', () => ({ rdAccountNo: $('bk-rd-acc').value, amount: $('bk-rd-amt').value, mode: $('bk-rd-mode').value }));
+    bindForm('bk-form-fd-open', 'bk-btn-fd-open', 'openFdAccount', () => ({ memberId: $('bk-fd-mem').value, principal: $('bk-fd-prin').value, interestRatePct: $('bk-fd-rate').value, tenureMonths: $('bk-fd-months').value, interestType: $('bk-fd-type').value, mode: $('bk-fd-mode').value }));
+    bindForm('bk-form-share', 'bk-btn-share', 'recordShareTransaction', () => ({ memberId: $('bk-sh-mem').value, txnType: $('bk-sh-type').value, numShares: $('bk-sh-qty').value, faceValue: $('bk-sh-fv').value, mode: $('bk-sh-mode').value }));
+    bindForm('bk-form-extbank', 'bk-btn-eb-save', 'saveExternalBank', () => ({ bankName: $('bk-eb-name').value.trim(), branch: $('bk-eb-branch').value.trim(), accountNo: $('bk-eb-acc').value.trim(), ifsc: $('bk-eb-ifsc').value.trim(), openingBalance: $('bk-eb-bal').value }));
+    bindForm('bk-form-exttxn', 'bk-btn-et-save', 'recordExternalBankTxn', () => ({ bankId: $('bk-et-bank').value, txnType: $('bk-et-type').value, amount: $('bk-et-amt').value, chequeNo: $('bk-et-chq').value.trim(), payeeOrParty: $('bk-et-payee').value.trim(), purpose: $('bk-et-purpose').value.trim() }));
+    bindForm('bk-form-trf', 'bk-btn-trf', 'executeAccountTransfer', () => {
+      const type = $('bk-trf-type').value, fromVal = $('bk-trf-from').value, toVal = $('bk-trf-to').value;
+      const p = { transferType: type, amount: $('bk-trf-amt').value, remarks: $('bk-trf-rem').value };
+      if (type.startsWith('PIGMY_')) p.fromMemberId = fromVal; else p.fromAccountNo = fromVal;
+      if (type.endsWith('_SB')) p.toAccountNo = toVal; else p.toLoanId = toVal;
+      return p;
+    });
+    bindForm('bk-form-emi', 'bk-btn-emi', 'recordLoanRepayment', () => ({ loanId: $('bk-emi-loan').value, principalPaid: $('bk-emi-prin').value, interestPaid: $('bk-emi-int').value, penaltyPaid: $('bk-emi-pen').value, mode: $('bk-emi-mode').value, refNo: $('bk-emi-ref').value }));
+
+    updateRdEstimate(); updateFdEstimate();
+  }
   
 /* ============================================================================
  * SECTION 12.7: READ-ONLY MEMBER PASSBOOK PORTAL (INCL. FD ACCOUNTS)
