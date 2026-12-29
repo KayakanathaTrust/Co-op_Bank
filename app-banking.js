@@ -686,12 +686,61 @@ function openLoadingPopup_(title) {
     renderTransferDropdowns();
   }
 
+ function applyBankingRoleLock_() {
+    const KT = kt();
+    if (!KT || !KT.state) return false;
+    const isPanchOnly = (typeof KT.isPanchayathAgent === 'function')
+      ? KT.isPanchayathAgent(KT.state.user)
+      : false;
+    const isVillageOnly = (typeof KT.isVillageAgentOnly === 'function')
+      ? KT.isVillageAgentOnly(KT.state.user)
+      : false;
+
+    const kpiGrid = document.querySelector('#tab-banking .kpi-grid');
+    if (kpiGrid) kpiGrid.classList.toggle('d-none', isPanchOnly || isVillageOnly);
+
+    document.querySelectorAll('#bk-subtabs .filter-pill').forEach(btn => {
+      const tab = btn.getAttribute('data-bkt');
+      if (isPanchOnly) btn.classList.toggle('d-none', tab !== 'pool');
+      else btn.classList.remove('d-none');
+    });
+
+    return isPanchOnly;
+  }
+
+  function enhanceBankingDropdowns_() {
+    const KT = kt();
+    if (!KT || typeof KT.makeSearchableSelect !== 'function') return;
+    [
+      ['bk-sb-mem', 'Search Member...'],
+      ['bk-rd-mem', 'Search Member...'],
+      ['bk-fd-mem', 'Search Member...'],
+      ['bk-sh-mem', 'Search Member...'],
+      ['bk-sb-acc', 'Search SB Account...'],
+      ['bk-rd-acc', 'Search RD Account...'],
+      ['bk-emi-loan', 'Search Active Loan...']
+    ].forEach(([id, ph]) => {
+      if ($(id)) KT.makeSearchableSelect(id, ph);
+    });
+  }
+
   function loadBankingOverview() {
     injectBankingShell();
     const KT = kt(); if (!KT || !KT.state.sessionToken) return;
+    const isPanchOnly = applyBankingRoleLock_();
+    if (isPanchOnly) {
+      setSubTab('pool');
+      return;
+    }
     KT.callServer('getBankingOverview', KT.state.sessionToken).then(res => {
-      if (res && res.success) { bkCache.data = res; bkCache.ts = Date.now(); renderOverview(res); }
-      else if (res && res.message) showMsg(res.message, 'danger');
+      if (res && res.success) {
+        bkCache.data = res;
+        bkCache.ts = Date.now();
+        renderOverview(res);
+        enhanceBankingDropdowns_();
+      } else if (res && res.message) {
+        showMsg(res.message, 'danger');
+      }
     }).catch(err => showMsg(err.message, 'danger'));
   }
 
