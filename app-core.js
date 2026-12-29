@@ -2309,4 +2309,3 @@ function isPanchayathAgent(user) {
     bootApp();
   }
 })();
-})();
