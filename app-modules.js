@@ -650,6 +650,32 @@
         lnState.loans = res.loans || []; lnState.members = res.members || [];
         lnState.defaultRate = toNum(res.defaultInterestRatePct || 12);
         $('ln-rate').value = String(lnState.defaultRate);
+        
+        function setLoanSubTab(which) {
+    $('ln-tab-queue').classList.toggle('active', which === 'queue');
+    $('ln-tab-apply').classList.toggle('active', which === 'apply');
+    $('ln-panel-queue').classList.toggle('d-none', which !== 'queue');
+    $('ln-panel-apply').classList.toggle('d-none', which !== 'apply');
+  }
+
+  function calcEmiLocal(principal, annualRate, months) {
+    const P = Math.max(0, toNum(principal)), n = Math.max(1, Math.floor(toNum(months))), r = Math.max(0, toNum(annualRate)) / 1200;
+    if (P <= 0) return { emi: 0, totalInterest: 0, totalPayable: 0 };
+    const emi = r === 0 ? (P / n) : (P * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+    const totalPayable = emi * n;
+    return { emi: round2(emi), totalPayable: round2(totalPayable), totalInterest: round2(totalPayable - P) };
+  }
+
+  function updateLoanEmiPreview() {
+    const amt = toNum($('ln-req-amt').value), rate = toNum($('ln-rate').value), tenure = toNum($('ln-tenure').value) || 12;
+    const calc = calcEmiLocal(amt, rate, tenure);
+    $('ln-emi-val').textContent = formatInr(calc.emi, true);
+    $('ln-int-val').textContent = formatInr(calc.totalInterest, true);
+    $('ln-tot-val').textContent = formatInr(calc.totalPayable, true);
+    $('ln-g2').required = amt > 25000;
+    $('ln-g2-req-hint').style.color = amt > 25000 ? 'var(--kt-red)' : 'var(--kt-text-light)';
+  }
+        
         populateLoanDropdowns();
         if (window.KT && typeof window.KT.makeSearchableSelect === 'function') {
           window.KT.makeSearchableSelect('ln-applicant', 'Search Applicant Member...');
