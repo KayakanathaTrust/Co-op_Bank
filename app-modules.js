@@ -1438,7 +1438,42 @@ if ($('ts-btn-save-bank')) $('ts-btn-save-bank').classList.toggle('d-none', !can
       showAlert('set-alert', res.message || 'Settings saved successfully.', 'success');
     }).catch(err => showAlert('set-alert', err.message, 'danger')).finally(() => setBtnLoading('set-btn-save', false));
   }
+function calcEmiLocal(principal, annualRate, months) {
+    const p = toNum(principal);
+    const r = toNum(annualRate) / 12 / 100;
+    const n = Math.max(1, parseInt(months, 10) || 1);
+    if (p <= 0) return 0;
+    if (r <= 0) return round2(p / n);
+    const factor = Math.pow(1 + r, n);
+    return round2((p * r * factor) / (factor - 1));
+  }
 
+  function updateLoanEmiPreview() {
+    const amtEl = $('ln-amount');
+    const rateEl = $('ln-rate');
+    const tenEl = $('ln-tenure');
+    const outEl = $('ln-emi-preview');
+    if (!amtEl || !rateEl || !tenEl || !outEl) return;
+
+    const p = toNum(amtEl.value);
+    const r = toNum(rateEl.value);
+    const n = Math.max(1, parseInt(tenEl.value, 10) || 1);
+    if (p <= 0) {
+      outEl.innerHTML = '';
+      return;
+    }
+
+    const emi = calcEmiLocal(p, r, n);
+    const totalPay = round2(emi * n);
+    const totalInt = round2(Math.max(0, totalPay - p));
+    outEl.innerHTML =
+      '<div class="alert-box alert-info mt-1" style="margin-bottom:0;">' +
+        '<b>Estimated EMI:</b> ' + formatInr(emi) + ' / month &nbsp;|&nbsp; ' +
+        '<b>Interest:</b> ' + formatInr(totalInt) + ' &nbsp;|&nbsp; ' +
+        '<b>Total Payable:</b> ' + formatInr(totalPay) +
+      '</div>';
+  }
+  
   function bindModuleEvents() {
     $('st-btn-refresh').addEventListener('click', loadStaffModule);
     $('st-btn-add-top').addEventListener('click', openNewStaffForm);
